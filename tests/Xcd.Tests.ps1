@@ -241,7 +241,14 @@ Describe 'xcd' {
         finally {
             Pop-Location
         }
-        Set-Content -LiteralPath (Join-Path $repo 'a -> b.txt') -Value 'arrow' -Encoding utf8
+        # Windows file names cannot contain ">". The arrow case still runs on Linux.
+        if ($IsWindows) {
+            Remove-Item Env:XCD_TEST_ARROW -ErrorAction SilentlyContinue
+        }
+        else {
+            $env:XCD_TEST_ARROW = '1'
+            Set-Content -LiteralPath (Join-Path $repo 'a -> b.txt') -Value 'arrow' -Encoding utf8
+        }
         Set-Content -LiteralPath (Join-Path $repo 'café.txt') -Value 'cafe' -Encoding utf8
         Set-Content -LiteralPath (Join-Path $nested 'a.txt') -Value 'changed' -Encoding utf8
         git -C $repo mv -- keep.txt renamed.txt
@@ -253,7 +260,7 @@ Describe 'xcd' {
                 $script:captured = $null
                 Mock Format-XcdDefaultView { $script:captured = $GitStatus }
                 xcd
-                $script:captured['a -> b.txt'] | Should -Be '??'
+                if ($env:XCD_TEST_ARROW -eq '1') { $script:captured['a -> b.txt'] | Should -Be '??' }
                 $script:captured['café.txt'] | Should -Be '??'
                 $script:captured['nested'] | Should -Match 'M'
                 $script:captured['renamed.txt'] | Should -Match 'R'
@@ -265,7 +272,7 @@ Describe 'xcd' {
                 xcd -Format tree
                 $script:captured['nested/a.txt'] | Should -Match 'M'
                 $script:captured.ContainsKey('nested') | Should -BeFalse
-                $script:captured['a -> b.txt'] | Should -Be '??'
+                if ($env:XCD_TEST_ARROW -eq '1') { $script:captured['a -> b.txt'] | Should -Be '??' }
             }
         }
         finally {
@@ -275,6 +282,7 @@ Describe 'xcd' {
             Clear-XcdReadOnly -Path $repo
             Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
             Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
+            Remove-Item Env:XCD_TEST_ARROW -ErrorAction SilentlyContinue
         }
     }
 }
