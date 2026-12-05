@@ -21,7 +21,21 @@ jobs:
       - name: Install test modules
         shell: pwsh
         run: |
-          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          $ErrorActionPreference = 'Stop'
+          # A fresh Windows runner sometimes has not registered PSGallery yet.
+          for ($try = 1; $try -le 3; $try++) {
+              try {
+                  if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+                      Register-PSRepository -Default
+                  }
+                  Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+                  break
+              }
+              catch {
+                  if ($try -eq 3) { throw }
+                  Start-Sleep -Seconds (5 * $try)
+              }
+          }
           Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
           Install-Module Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck
 
