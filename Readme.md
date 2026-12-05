@@ -62,7 +62,7 @@ Publishing is a manual step. The `Publish PowerShell Gallery` workflow runs only
 1. Choose a license, add a `LICENSE` file, and set `PrivateData.PSData.LicenseUri` in `Xcd.psd1` to the https URL of that file. The package can be packed without `LicenseUri`. Do not publish a license you have not chosen.
 2. Bump `ModuleVersion` if that version is already on the Gallery. The Gallery rejects a second upload of the same version.
 3. Create an API key at https://www.powershellgallery.com/account/apikeys and store it as the repository secret `PSGALLERY_API_KEY`.
-4. Actions → Publish PowerShell Gallery → Run workflow.
+4. Actions → Publish PowerShell Gallery → Run workflow, with the branch set to the default branch. The workflow stops if another ref is selected, and it publishes the default branch.
 5. Confirm https://www.powershellgallery.com/packages/Xcd .
 
 `packaging/Publish-Xcd.ps1` stages only `Xcd.psd1`, `Xcd.psm1`, and `README.md` into a folder named `Xcd`. `Publish-Module` uses that folder name as the module name. Do not point it at the repository root.

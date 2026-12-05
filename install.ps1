@@ -31,40 +31,74 @@ else {
 $modulePath = Join-Path $userModules 'Xcd'
 $files = @('Xcd.psd1', 'Xcd.psm1', 'Readme.md')
 
-# Check if already installed
-if ((Test-Path $modulePath) -and (-not $Force)) {
+# A partial directory (a download that died after the folder was created) is not an install.
+$installed = Test-Path -LiteralPath $modulePath
+if ($installed) {
+    foreach ($file in $files) {
+        if (-not (Test-Path -LiteralPath (Join-Path $modulePath $file))) {
+            $installed = $false
+            break
+        }
+    }
+}
+if ($installed -and -not $Force) {
     Write-Host "xcd is already installed at: $modulePath" -ForegroundColor Yellow
     Write-Host "Use -Force to reinstall." -ForegroundColor Yellow
     exit 0
 }
 
-# Create module directory
+# Download into a temp directory. Replace the module folder only after every file is present.
 Write-Host "Installing to: $modulePath" -ForegroundColor Green
-if (-not (Test-Path $modulePath)) {
-    New-Item -ItemType Directory -Path $modulePath -Force | Out-Null
-}
-
-# Download files
 Write-Host "Downloading module files..." -ForegroundColor Green
-$failed = @()
-foreach ($file in $files) {
-    $url = "$baseUrl/$file"
-    $dest = Join-Path $modulePath $file
-    try {
+$stage = Join-Path ([System.IO.Path]::GetTempPath()) ('xcd-install-' + [guid]::NewGuid().ToString('N'))
+$stageMoved = $false
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+try {
+    foreach ($file in $files) {
+        $url = "$baseUrl/$file"
+        $dest = Join-Path $stage $file
         Write-Host "  $file..." -NoNewline
-        Invoke-RestMethod -Uri $url -OutFile $dest -ErrorAction Stop
-        Write-Host " OK" -ForegroundColor Green
+        try {
+            Invoke-RestMethod -Uri $url -OutFile $dest -ErrorAction Stop
+            Write-Host " OK" -ForegroundColor Green
+        }
+        catch {
+            Write-Host " FAILED" -ForegroundColor Red
+            throw "Failed to download ${file}: $($_.Exception.Message)"
+        }
+        if (-not (Test-Path -LiteralPath $dest) -or (Get-Item -LiteralPath $dest).Length -lt 1) {
+            throw "Downloaded file is missing or empty: $file"
+        }
+    }
+
+    $parent = Split-Path -Path $modulePath -Parent
+    if (-not (Test-Path -LiteralPath $parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+    $backup = $null
+    if (Test-Path -LiteralPath $modulePath) {
+        $backup = Join-Path $parent ('Xcd.previous-' + [guid]::NewGuid().ToString('N'))
+        Move-Item -LiteralPath $modulePath -Destination $backup
+    }
+    try {
+        Move-Item -LiteralPath $stage -Destination $modulePath
+        $stageMoved = $true
     }
     catch {
-        Write-Host " FAILED" -ForegroundColor Red
-        $failed += $file
-        Write-Error "Failed to download ${file}: $($_.Exception.Message)"
+        if ($backup -and -not (Test-Path -LiteralPath $modulePath)) {
+            Move-Item -LiteralPath $backup -Destination $modulePath
+            $backup = $null
+        }
+        throw
+    }
+    if ($backup -and (Test-Path -LiteralPath $backup)) {
+        Remove-Item -LiteralPath $backup -Recurse -Force
     }
 }
-
-if ($failed.Count -gt 0) {
-    Write-Error "Installation incomplete. Failed files: $($failed -join ', ')"
-    exit 1
+finally {
+    if (-not $stageMoved -and (Test-Path -LiteralPath $stage)) {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # Verify installation

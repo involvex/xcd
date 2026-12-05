@@ -164,4 +164,117 @@ Describe 'xcd' {
             Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
         }
     }
+
+    It 'honors -Descending:$false when config sorts descending' {
+        $dir = Join-Path $TestDrive 'sort-asc'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Set-Content -Path (Join-Path $dir 'a.txt') -Value 'a' -Encoding utf8
+        Set-Content -Path (Join-Path $dir 'b.txt') -Value 'b' -Encoding utf8
+        $env:XCD_SORT_DESC = 'true'
+        $env:XCD_GIT_STATUS = 'false'
+        $env:XCD_LISTING_FORMAT = 'default'
+        try {
+            Set-Location $dir
+            InModuleScope Xcd {
+                $script:names = $null
+                Mock Format-XcdDefaultView { $script:names = @($Items.Name) }
+                xcd
+                $script:names | Should -Be @('b.txt', 'a.txt')
+                xcd -Descending:$false
+                $script:names | Should -Be @('a.txt', 'b.txt')
+            }
+        }
+        finally {
+            Remove-Item Env:XCD_SORT_DESC -ErrorAction SilentlyContinue
+            Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
+            Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'lists the directory when TreeDepth is not a number' {
+        $dir = Join-Path $TestDrive 'bad-depth'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Set-Content -Path (Join-Path $dir 'a.txt') -Value 'a' -Encoding utf8
+        $configPath = Join-Path $HOME '.xcd.json'
+        $backupPath = Join-Path $TestDrive 'xcd-config-backup.json'
+        $hadConfig = Test-Path -LiteralPath $configPath
+        if ($hadConfig) {
+            Copy-Item -LiteralPath $configPath -Destination $backupPath
+        }
+        $env:XCD_GIT_STATUS = 'false'
+        Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_TREE_DEPTH -ErrorAction SilentlyContinue
+        try {
+            Set-Content -LiteralPath $configPath -Value '{"ListingFormat":"tree","TreeDepth":"nope"}' -Encoding utf8
+            Set-Location $dir
+            Mock Format-XcdTreeView -ModuleName Xcd { }
+            xcd
+            Should -Invoke Format-XcdTreeView -ModuleName Xcd -ParameterFilter { $Config.TreeDepth -eq 1 } -Times 1 -Exactly
+        }
+        finally {
+            if ($hadConfig) {
+                Move-Item -LiteralPath $backupPath -Destination $configPath -Force
+            }
+            else {
+                Remove-Item -LiteralPath $configPath -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'keeps git status for arrow names, non-ascii names, and nested tree paths' {
+        $repo = Join-Path $TestDrive 'names'
+        $nested = Join-Path $repo 'nested'
+        New-Item -ItemType Directory -Path $nested -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $repo 'keep.txt') -Value 'k' -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $nested 'a.txt') -Value 'a' -Encoding utf8
+        $env:GIT_AUTHOR_NAME = 'xcd-test'
+        $env:GIT_AUTHOR_EMAIL = 'xcd-test@example.com'
+        $env:GIT_COMMITTER_NAME = 'xcd-test'
+        $env:GIT_COMMITTER_EMAIL = 'xcd-test@example.com'
+        Push-Location $repo
+        try {
+            git init -q
+            git add .
+            git commit -qm 'init'
+        }
+        finally {
+            Pop-Location
+        }
+        Set-Content -LiteralPath (Join-Path $repo 'a -> b.txt') -Value 'arrow' -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $repo 'café.txt') -Value 'cafe' -Encoding utf8
+        Set-Content -LiteralPath (Join-Path $nested 'a.txt') -Value 'changed' -Encoding utf8
+        git -C $repo mv -- keep.txt renamed.txt
+        $env:XCD_GIT_STATUS = 'true'
+        $env:XCD_LISTING_FORMAT = 'default'
+        try {
+            Set-Location $repo
+            InModuleScope Xcd {
+                $script:captured = $null
+                Mock Format-XcdDefaultView { $script:captured = $GitStatus }
+                xcd
+                $script:captured['a -> b.txt'] | Should -Be '??'
+                $script:captured['café.txt'] | Should -Be '??'
+                $script:captured['nested'] | Should -Match 'M'
+                $script:captured['renamed.txt'] | Should -Match 'R'
+                $script:captured.ContainsKey('keep.txt') | Should -BeFalse
+            }
+            InModuleScope Xcd {
+                $script:captured = $null
+                Mock Format-XcdTreeView { $script:captured = $GitStatus }
+                xcd -Format tree
+                $script:captured['nested/a.txt'] | Should -Match 'M'
+                $script:captured.ContainsKey('nested') | Should -BeFalse
+                $script:captured['a -> b.txt'] | Should -Be '??'
+            }
+        }
+        finally {
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+            Clear-XcdReadOnly -Path $repo
+            Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
+            Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
+        }
+    }
 }
