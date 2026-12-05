@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install test modules
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          Install-Module Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $issues = Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          $issues | Format-Table -AutoSize Severity, RuleName, ScriptName, Line, Message
+          if ($issues) { exit 1 }
+
+      - name: Test-ModuleManifest
+        shell: pwsh
+        run: |
+          $info = Test-ModuleManifest -Path ./Xcd.psd1 -ErrorAction Stop
+          if ($info.Name -ne 'Xcd') { throw "Unexpected module name: $($info.Name)" }
+          if (-not $info.ExportedFunctions.ContainsKey('xcd')) { throw 'xcd is not exported' }
+
+      - name: Pester
+        shell: pwsh
+        run: Invoke-Pester -Path ./tests -CI
+
+      - name: Package to a local repository
+        shell: pwsh
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+          DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+        run: |
+          $repo = Join-Path $env:RUNNER_TEMP 'xcd-local-repo'
+          New-Item -ItemType Directory -Path $repo -Force | Out-Null
+          $name = 'XcdLocalCi'
+          if (Get-PSRepository -Name $name -ErrorAction SilentlyContinue) {
+              Unregister-PSRepository -Name $name
+          }
+          Register-PSRepository -Name $name -SourceLocation $repo -PublishLocation $repo -InstallationPolicy Trusted
+          ./packaging/Publish-Xcd.ps1 -Repository $name -NuGetApiKey local
+          $pkg = @(Get-ChildItem -Path $repo -Filter '*.nupkg' -Recurse)
+          if ($pkg.Count -lt 1) { throw 'Publish-Module did not create a nupkg' }
+          Write-Output $pkg[0].FullName

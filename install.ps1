@@ -21,9 +21,15 @@ $repoName = 'xcd'
 $branch = 'main'
 $baseUrl = "https://raw.githubusercontent.com/$repoOwner/$repoName/refs/heads/$branch"
 
-$moduleName = 'Xcd'
-$modulePath = Join-Path $env:USERPROFILE 'Documents\PowerShell\Modules\Xcd'
-$files = @('Xcd.psd1', 'Xcd.psm1', 'Readme.md', 'Plan.md', 'Agents.md')
+# Current-user module directory for PowerShell 7+. $env:USERPROFILE is unset on Linux.
+if ($IsWindows) {
+    $userModules = Join-Path $HOME 'Documents\PowerShell\Modules'
+}
+else {
+    $userModules = Join-Path $HOME '.local/share/powershell/Modules'
+}
+$modulePath = Join-Path $userModules 'Xcd'
+$files = @('Xcd.psd1', 'Xcd.psm1', 'Readme.md')
 
 # Check if already installed
 if ((Test-Path $modulePath) -and (-not $Force)) {

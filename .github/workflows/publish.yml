@@ -1,0 +1,28 @@
+# Manual only. Do not add push, pull_request, or tag triggers.
+name: Publish PowerShell Gallery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish Xcd
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+          DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) {
+              throw 'Repository secret PSGALLERY_API_KEY is not set. Create a PowerShell Gallery API key and add it before running this workflow.'
+          }
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          ./packaging/Publish-Xcd.ps1 -Repository PSGallery -NuGetApiKey $env:NUGET_API_KEY

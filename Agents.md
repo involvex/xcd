@@ -93,8 +93,12 @@ Get-Help xcd -Full
 
 Update `ModuleVersion` in `Xcd.psd1` for releases. Follow SemVer.
 
-## Publishing (Future)
+## Publishing
+
+Do not publish the repository root. `Publish-Module` uses the folder name as the module name, and the root also contains tests and docs.
 
 ```powershell
-Publish-Module -Path D:\repos\xcd -NuGetApiKey $key
+./packaging/Publish-Xcd.ps1 -Repository PSGallery -NuGetApiKey $key
 ```
+
+The GitHub workflow `Publish PowerShell Gallery` is `workflow_dispatch` only. It needs the `PSGALLERY_API_KEY` secret. `LicenseUri` stays unset until a `LICENSE` file exists.

@@ -20,7 +20,7 @@
     Directory listing format: default, long, tree, columns.
 
 .PARAMETER Depth
-    Tree view depth (default: 2, config: TreeDepth).
+    Tree view depth. When omitted, TreeDepth from config is used (default 1).
 
 .PARAMETER Long
     Shortcut for -Format long (detailed listing like ls -l).
@@ -72,7 +72,7 @@
 
 .EXAMPLE
     xcd -Format tree
-    Shows directory tree view (depth 2).
+    Shows a directory tree using the configured depth.
 
 .EXAMPLE
     xcd -Format tree -Depth 3
@@ -130,10 +130,10 @@ function xcd {
 
         [Parameter(ParameterSetName = 'Listing')]
         [ValidateSet('default','long','tree','columns')]
-        [string]$Format = 'default',
+        [string]$Format,
 
         [Parameter(ParameterSetName = 'Listing')]
-        [int]$Depth = 2,
+        [int]$Depth,
 
         [Parameter(ParameterSetName = 'Listing')]
         [switch]$Long,
@@ -143,7 +143,7 @@ function xcd {
 
         [Parameter(ParameterSetName = 'Listing')]
         [ValidateSet('Name','Size','Time','Type')]
-        [string]$Sort = 'Name',
+        [string]$Sort,
 
         [Parameter(ParameterSetName = 'Listing')]
         [switch]$Descending,
@@ -169,21 +169,18 @@ function xcd {
     # --- Resolve target path ---
     $target = Resolve-XcdPath -Path $Path
     if (-not $target) {
-        # Determine format from shorthand switches
-        $format = $Format
-        if ($Long) { $format = 'long' }
-        if ($Tree) { $format = 'tree' }
+        # Pass only flags the caller set. Otherwise Show-XcdDirectory keeps ~/.xcd.json and XCD_* values.
+        $listing = @{}
+        if ($Tree) { $listing.Format = 'tree' }
+        elseif ($Long) { $listing.Format = 'long' }
+        elseif ($PSBoundParameters.ContainsKey('Format')) { $listing.Format = $Format }
+        if ($PSBoundParameters.ContainsKey('Depth')) { $listing.Depth = $Depth }
+        if ($PSBoundParameters.ContainsKey('Sort')) { $listing.SortBy = $Sort }
+        if ($Descending) { $listing.SortDescending = $true }
+        if ($NoSizes) { $listing.ShowSizes = $false }
+        elseif ($Sizes) { $listing.ShowSizes = $true }
 
-        # Determine sort
-        $sortBy = $Sort
-        $sortDesc = $Descending.IsPresent
-
-        # Determine sizes
-        $showSizes = $true
-        if ($NoSizes.IsPresent) { $showSizes = $false }
-        elseif ($Sizes.IsPresent) { $showSizes = $true }
-
-        return Show-XcdDirectory -Format $format -Depth $Depth -SortBy $sortBy -SortDescending $sortDesc -ShowSizes $showSizes
+        return Show-XcdDirectory @listing
     }
 
     # --- Handle based on type ---
@@ -345,16 +342,17 @@ function Get-XcdGitStatusColor {
     }
 }
 
-function Sort-XcdItems {
+function Get-XcdSortedItem {
     param([System.IO.FileSystemInfo[]]$Items, [string]$SortBy, [bool]$Descending)
+    if (-not $Items) { return @() }
     $scriptBlock = switch ($SortBy) {
         'Size'  { { $_.Length } }
         'Time'  { { $_.LastWriteTime } }
         'Type'  { { if ($_.PSIsContainer) { 0 } else { 1 } }, { $_.Name } }
         default { { $_.Name } }
     }
-    $sorted = $Items | Sort-Object $scriptBlock
-    if ($Descending) { return $sorted[($sorted.Count-1)..0] }
+    $sorted = @($Items | Sort-Object $scriptBlock)
+    if ($Descending) { return $sorted[($sorted.Count - 1)..0] }
     return $sorted
 }
 
@@ -377,7 +375,11 @@ function Edit-XcdConfig {
         $defaultConfig = Get-XcdConfig
         Save-XcdConfig $defaultConfig
     }
-    $editor = if ($env:EDITOR) { $env:EDITOR } elseif ($env:VISUAL) { $env:VISUAL } elseif (Get-Command code -ErrorAction SilentlyContinue) { 'code' } elseif (Get-Command notepad -ErrorAction SilentlyContinue) { 'notepad' } else { 'notepad' }
+    $editor = if ($env:EDITOR) { $env:EDITOR } elseif ($env:VISUAL) { $env:VISUAL } elseif (Get-Command code -ErrorAction SilentlyContinue) { 'code' } elseif (Get-Command notepad -ErrorAction SilentlyContinue) { 'notepad' } else { $null }
+    if (-not $editor) {
+        Write-Error "xcd: No editor found. Set EDITOR or VISUAL, then run xcd -EditConfig. Config file: $configPath"
+        return 1
+    }
     & $editor $configPath
 }
 
@@ -480,7 +482,6 @@ function Format-XcdLongView {
         [hashtable]$Config
     )
 
-    $useIcons = $Config.Icons
     $showSizes = $Config.ShowSizes
     $humanReadable = $Config.HumanReadableSizes
     $showPerms = $Config.ShowPermissions
@@ -525,8 +526,7 @@ function Format-XcdTreeView {
         [hashtable]$Colors,
         [hashtable]$Config,
         [int]$CurrentDepth = 0,
-        [string]$Prefix = '',
-        [bool]$IsLast = $true
+        [string]$Prefix = ''
     )
 
     if ($CurrentDepth -ge $Config.TreeDepth) { return }
@@ -547,12 +547,12 @@ function Format-XcdTreeView {
     $count = $items.Count
     for ($i = 0; $i -lt $count; $i++) {
         $item = $items[$i]
-        
+
         # Skip .git directory to avoid deep recursion
         if ($item.Name -eq '.git' -and $item.PSIsContainer) { continue }
 
         $isLastItem = ($i -eq $count - 1)
-        
+
         if ($isLastItem) { $connector = '└── ' } else { $connector = '├── ' }
         if ($isLastItem) { $nextPrefix = $Prefix + '    ' } else { $nextPrefix = $Prefix + '│   ' }
 
@@ -585,7 +585,7 @@ function Format-XcdTreeView {
 
         if ($item.PSIsContainer) {
             Format-XcdTreeView -RootDir $item -GitStatus $GitStatus -Colors $Colors -Config $Config `
-                -CurrentDepth ($CurrentDepth + 1) -Prefix $nextPrefix -IsLast $isLastItem
+                -CurrentDepth ($CurrentDepth + 1) -Prefix $nextPrefix
         }
     }
 }
@@ -594,7 +594,6 @@ function Format-XcdColumnsView {
     param(
         [System.IO.FileSystemInfo[]]$Items,
         [hashtable]$GitStatus,
-        [hashtable]$Colors,
         [hashtable]$Config
     )
 
@@ -634,11 +633,9 @@ function Format-XcdColumnsView {
 
             if ($item.PSIsContainer) {
                 $type = if ($useIcons) { "📁" } else { "[DIR]" }
-                $typeColor = $Colors.Dir
                 $sizeStr = ''
             } else {
                 $type = if ($useIcons) { "📄" } else { "[FILE]" }
-                $typeColor = $Colors.File
                 $sizeStr = if ($showSizes) { " $(Format-XcdSize $item.Length $humanReadable)" } else { '' }
             }
 
@@ -684,18 +681,44 @@ function Show-XcdDirectory {
         $items = Get-ChildItem -Force:$showHidden -ErrorAction Stop
 
         # Sort items
-        $items = Sort-XcdItems -Items $items -SortBy $sortBy -Descending $sortDesc
+        $items = Get-XcdSortedItem -Items $items -SortBy $sortBy -Descending $sortDesc
 
-        # Check for git repo
+        # Porcelain paths are relative to the repo root. Strip the current directory prefix
+        # so a listing inside a subdirectory still matches child names.
         $gitStatus = @{}
-        if ($script:XcdConfig.GitStatus -and (Test-Path .git)) {
-            $gitOutput = git status --porcelain 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                foreach ($line in $gitOutput -split "`n") {
-                    if ($line -match '^(..)\s+(.+)$') {
-                        $gitStatus[$matches[2]] = $matches[1]
+        if ($script:XcdConfig.GitStatus) {
+            try {
+                $prefix = git rev-parse --show-prefix 2>$null
+                if ($LASTEXITCODE -eq 0) {
+                    $prefix = @($prefix)[0]
+                    if (-not $prefix) { $prefix = '' }
+                    $prefix = ($prefix -replace '\\', '/').Trim()
+                    $gitOutput = @(git status --porcelain 2>$null)
+                    if ($LASTEXITCODE -eq 0) {
+                        foreach ($line in $gitOutput) {
+                            if ($line -notmatch '^(..)\s+(.+)$') { continue }
+                            $code = $matches[1]
+                            $path = $matches[2].Trim()
+                            if ($path -match ' -> ') {
+                                $path = ($path -split ' -> ', 2)[-1].Trim()
+                            }
+                            $path = $path.Trim('"') -replace '\\', '/'
+                            if ($prefix -and $path.StartsWith($prefix)) {
+                                $path = $path.Substring($prefix.Length)
+                            }
+                            elseif ($prefix) {
+                                continue
+                            }
+                            $name = ($path -split '/')[0]
+                            if ($name -and -not $gitStatus.ContainsKey($name)) {
+                                $gitStatus[$name] = $code
+                            }
+                        }
                     }
                 }
+            }
+            catch {
+                Write-Verbose "xcd: git status unavailable: $($_.Exception.Message)"
             }
         }
 
@@ -716,7 +739,7 @@ function Show-XcdDirectory {
         switch ($format) {
             'long'     { Format-XcdLongView -Items $items -GitStatus $gitStatus -Colors $colors -Config $renderConfig }
             'tree'     { Format-XcdTreeView -RootDir (Get-Item .) -GitStatus $gitStatus -Colors $colors -Config $renderConfig }
-            'columns'  { Format-XcdColumnsView -Items $items -GitStatus $gitStatus -Colors $colors -Config $renderConfig }
+            'columns'  { Format-XcdColumnsView -Items $items -GitStatus $gitStatus -Config $renderConfig }
             default    { Format-XcdDefaultView -Items $items -GitStatus $gitStatus -Colors $colors -Config $renderConfig }
         }
     }
@@ -750,11 +773,11 @@ function Invoke-XcdFile {
     # Try bat for syntax highlighting, fallback to Get-Content
     if (Get-Command bat -ErrorAction SilentlyContinue) {
         try { return bat --style=plain --color=always $Path }
-        catch { }
+        catch { Write-Verbose "xcd: $($_.Exception.Message)" }
     }
     if (Get-Command batcat -ErrorAction SilentlyContinue) {
         try { return batcat --style=plain --color=always $Path }
-        catch { }
+        catch { Write-Verbose "xcd: $($_.Exception.Message)" }
     }
 
     Get-Content -Path $Path -Raw
@@ -768,7 +791,7 @@ function Invoke-XcdImage {
     if ($viewer -eq 'auto' -or $viewer -eq 'catimg') {
         if (Get-Command catimg -ErrorAction SilentlyContinue) {
             try { return catimg $Path }
-            catch { }
+            catch { Write-Verbose "xcd: $($_.Exception.Message)" }
         }
     }
 
@@ -795,7 +818,7 @@ function Invoke-XcdVideo {
         if ($v -eq 'mpv') {
             if (Get-Command mpv -ErrorAction SilentlyContinue) {
                 try { return & mpv $Path }
-                catch { }
+                catch { Write-Verbose "xcd: $($_.Exception.Message)" }
             }
             elseif ($viewer -ne 'auto') {
                 Write-Error "xcd: mpv not found in PATH. Install with 'scoop install mpv'."
@@ -810,7 +833,7 @@ function Invoke-XcdVideo {
             $playerEntry = Join-Path $playerRoot 'src/index.ts'
             if ((Get-Command bun -ErrorAction SilentlyContinue) -and (Test-Path $playerEntry)) {
                 try { return & bun $playerEntry $Path }
-                catch { }
+                catch { Write-Verbose "xcd: $($_.Exception.Message)" }
             }
             elseif ($viewer -ne 'auto') {
                 Write-Error "xcd: bun player not found. Clone to '$playerRoot' (git clone https://github.com/involvex/bun-terminal-media-player.git) and run 'bun install', requires bun."
@@ -823,7 +846,7 @@ function Invoke-XcdVideo {
                 Start-Process -FilePath $Path
                 return
             }
-            catch { }
+            catch { Write-Verbose "xcd: $($_.Exception.Message)" }
             continue
         }
     }
@@ -864,7 +887,7 @@ function Invoke-XcdMarkdown {
                     }
                     return
                 }
-                catch { }
+                catch { Write-Verbose "xcd: $($_.Exception.Message)" }
             }
         if (Get-Command $v -ErrorAction SilentlyContinue) {
             try {
@@ -875,7 +898,7 @@ function Invoke-XcdMarkdown {
                     return & $v $Path
                 }
             }
-            catch { }
+            catch { Write-Verbose "xcd: $($_.Exception.Message)" }
         }
     }
 
@@ -889,6 +912,8 @@ function Invoke-XcdMarkdown {
 
 Register-ArgumentCompleter -CommandName xcd -ScriptBlock {
     param($commandName, $wordToComplete, $cursorPosition)
+    # Register-ArgumentCompleter requires these parameters.
+    $null = $commandName, $cursorPosition
 
     # Parameter name completions
     $paramNames = @(
@@ -902,12 +927,18 @@ Register-ArgumentCompleter -CommandName xcd -ScriptBlock {
     # Sort values
     $sortValues = @('Name','Size','Time','Type')
 
-    $dirs = Get-ChildItem -Directory -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-    $files = Get-ChildItem -File -Filter "*.md" -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-    $imageFiles = Get-ChildItem -File -Include "*.png","*.jpg","*.jpeg","*.gif","*.bmp","*.webp","*.ico","*.tiff","*.tif","*.svg" -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-    $videoFiles = Get-ChildItem -File -Include "*.mp4","*.mkv","*.avi","*.mov","*.webm","*.m4v","*.wmv","*.flv","*.ogv","*.mpg","*.mpeg","*.3gp" -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
+    $mediaExt = @(
+        '.md',
+        '.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.ico', '.tiff', '.tif', '.svg',
+        '.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.wmv', '.flv', '.ogv', '.mpg', '.mpeg', '.3gp'
+    )
+    $dirs = @(Get-ChildItem -Directory -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    # -Include does not filter unless the path has a wildcard, so match extensions here.
+    $files = @(Get-ChildItem -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $mediaExt -contains $_.Extension.ToLowerInvariant() } |
+        Select-Object -ExpandProperty Name)
 
-    $allItems = $dirs + $files + $imageFiles + $videoFiles + $paramNames + $formatValues + $sortValues
+    $allItems = $dirs + $files + $paramNames + $formatValues + $sortValues
 
     $allItems | Where-Object { $_ -like "$wordToComplete*" } | ForEach-Object {
         [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)

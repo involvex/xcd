@@ -15,25 +15,59 @@ Extended `cd` for PowerShell with intelligent file handling, markdown/image view
 
 ## Installation
 
+Requires PowerShell 7.0 or newer on Windows, Linux, or macOS. `xcd` changes the directory of the session that imports it. A separate program cannot do that to your current shell, so the module is installed from the PowerShell Gallery (after the first publish) or by copying the module files onto `PSModulePath`.
+
 ```powershell
-# Option 1: One-liner install (recommended)
-irm "https://raw.githubusercontent.com/involvex/xcd/refs/heads/main/install.ps1" | iex
-
-# Option 2: Copy to module path (manual)
-$modPath = "$env:USERPROFILE\Documents\PowerShell\Modules\Xcd"
-Copy-Item D:\repos\xcd\* -Destination $modPath -Recurse -Force
-
-# In your $PROFILE:
-Import-Module Xcd
-# Optional: replace cd entirely
-Set-Alias cd xcd
-
-# Option 3: Direct import (development)
-Import-Module D:\repos\xcd\Xcd.psd1
+Install-Module Xcd -Scope CurrentUser
 ```
 
-The one-liner downloads and installs to `$env:USERPROFILE\Documents\PowerShell\Modules\Xcd`.
-After installation, add `Import-Module Xcd` to your PowerShell profile (`$PROFILE`).
+PowerShell loads `xcd` the first time you run it. To also replace `cd`, add this to `$PROFILE`:
+
+```powershell
+Import-Module Xcd
+Set-Alias cd xcd
+```
+
+Until that Gallery package exists, install from this repository:
+
+```powershell
+irm "https://raw.githubusercontent.com/involvex/xcd/refs/heads/main/install.ps1" | iex
+```
+
+The script copies `Xcd.psd1`, `Xcd.psm1`, and `Readme.md` to the current-user module directory: `Documents\PowerShell\Modules\Xcd` on Windows, and `~/.local/share/powershell/Modules/Xcd` on Linux and macOS.
+
+Manual copy from a clone:
+
+```powershell
+$dest = if ($IsWindows) {
+    Join-Path $HOME 'Documents\PowerShell\Modules\Xcd'
+} else {
+    Join-Path $HOME '.local/share/powershell/Modules/Xcd'
+}
+New-Item -ItemType Directory -Path $dest -Force | Out-Null
+Copy-Item Xcd.psd1, Xcd.psm1 -Destination $dest
+Import-Module Xcd -Force
+```
+
+Development import from a clone:
+
+```powershell
+Import-Module .\Xcd.psd1 -Force
+```
+
+## Releasing
+
+Publishing is a manual step. The `Publish PowerShell Gallery` workflow runs only from the Actions tab. It does not run on push or on a tag.
+
+1. Choose a license, add a `LICENSE` file, and set `PrivateData.PSData.LicenseUri` in `Xcd.psd1` to the https URL of that file. The package can be packed without `LicenseUri`. Do not publish a license you have not chosen.
+2. Bump `ModuleVersion` if that version is already on the Gallery. The Gallery rejects a second upload of the same version.
+3. Create an API key at https://www.powershellgallery.com/account/apikeys and store it as the repository secret `PSGALLERY_API_KEY`.
+4. Actions → Publish PowerShell Gallery → Run workflow.
+5. Confirm https://www.powershellgallery.com/packages/Xcd .
+
+`packaging/Publish-Xcd.ps1` stages only `Xcd.psd1`, `Xcd.psm1`, and `README.md` into a folder named `Xcd`. `Publish-Module` uses that folder name as the module name. Do not point it at the repository root.
+
+Listing flags (`-Format`, `-Long`, `-Tree`, `-Sort`, and the size switches) apply to the current directory. `xcd some\path -Format tree` is not a valid parameter combination; a directory path changes location.
 
 ## Usage
 
@@ -119,7 +153,7 @@ Create `~/.xcd.json` (or run `xcd -EditConfig`):
 
 ### Environment Variable Overrides
 
-Any config key can be overridden via `XCD_<KEY>` (e.g., `$env:XCD_MD_VIEWER = 'glow'`).
+These environment variables override `~/.xcd.json`. The names are the ones below, for example `$env:XCD_MD_VIEWER = 'glow'`.
 
 Listing-specific overrides:
 - `XCD_LISTING_FORMAT`, `XCD_TREE_DEPTH`, `XCD_SHOW_SIZES`
@@ -139,7 +173,7 @@ Optional but recommended:
 | `mdcat` | Fast markdown with images | `cargo install mdcat` |
 | `bat` | Syntax highlighting | `scoop install bat` / `brew install bat` |
 | `bun` | Fast markdown rendering | `scoop install bun` / `brew install bun` / `curl -fsSL https://bun.sh/install | bash` |
-| `catimg` | Terminal image preview | `Import-Module I:\dev\catimg\catimg.ps1` |
+| `catimg` | Terminal image preview | Optional. Install it on `PSModulePath` yourself; it is not part of this module. |
 | `mpv` | Video playback (primary) | `scoop install mpv` / `brew install mpv` |
 | `bun-terminal-media-player` | In-terminal ASCII video (Windows-only fallback) | `git clone https://github.com/involvex/bun-terminal-media-player.git ~/.bun-terminal-media-player` then `bun install` |
 | `git` | Git status in listings | Built-in |
@@ -151,4 +185,4 @@ Optional but recommended:
 
 ## License
 
-MIT
+No license is chosen yet. This repository has no `LICENSE` file. `Xcd.psd1` does not set `LicenseUri` until that file exists and its public URL is known. An earlier manifest stored the text `MIT` in `LicenseUri`. That value is not a URI, and this README's previous MIT line was not backed by a license file. PowerShell Gallery's `LicenseUri` and a winget `License` field both need a real license URL.
