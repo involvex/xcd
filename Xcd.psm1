@@ -176,7 +176,7 @@ function xcd {
         elseif ($PSBoundParameters.ContainsKey('Format')) { $listing.Format = $Format }
         if ($PSBoundParameters.ContainsKey('Depth')) { $listing.Depth = $Depth }
         if ($PSBoundParameters.ContainsKey('Sort')) { $listing.SortBy = $Sort }
-        if ($Descending) { $listing.SortDescending = $true }
+        if ($PSBoundParameters.ContainsKey('Descending')) { $listing.SortDescending = [bool]$Descending }
         if ($NoSizes) { $listing.ShowSizes = $false }
         elseif ($Sizes) { $listing.ShowSizes = $true }
 
@@ -204,6 +204,60 @@ function xcd {
 # ============================================================================
 # Config Management
 # ============================================================================
+
+function ConvertTo-XcdBoolValue {
+    param($Value, [bool]$Default)
+    if ($null -eq $Value) { return $Default }
+    if ($Value -is [bool]) { return [bool]$Value }
+    switch -Regex ([string]$Value) {
+        '^(?i:1|true|yes)$' { return $true }
+        '^(?i:0|false|no)$' { return $false }
+        default { return $Default }
+    }
+}
+
+function ConvertTo-XcdIntValue {
+    param($Value, [int]$Default, [int]$Minimum)
+    if ($null -eq $Value) { return $Default }
+    $parsed = 0
+    $parsedOk = $false
+    if ($Value -is [int] -or $Value -is [long] -or $Value -is [double]) {
+        try {
+            $parsed = [int]$Value
+            $parsedOk = $true
+        }
+        catch {
+            $parsedOk = $false
+        }
+    }
+    elseif ([int]::TryParse([string]$Value, [ref]$parsed)) {
+        $parsedOk = $true
+    }
+    if (-not $parsedOk -or $parsed -lt $Minimum) { return $Default }
+    return $parsed
+}
+
+function Resolve-XcdConfig {
+    param($Merged, $Defaults)
+    $boolKeys = @(
+        'ShowHidden', 'GitStatus', 'Icons', 'ShowSizes', 'HumanReadableSizes',
+        'SortDescending', 'ShowPermissions', 'ShowOwner'
+    )
+    foreach ($key in $boolKeys) {
+        $Merged[$key] = ConvertTo-XcdBoolValue $Merged[$key] ([bool]$Defaults[$key])
+    }
+    $Merged.TreeDepth = ConvertTo-XcdIntValue $Merged.TreeDepth ([int]$Defaults.TreeDepth) 0
+    if ($Merged.ListingFormat -notin @('default', 'long', 'tree', 'columns')) {
+        $Merged.ListingFormat = $Defaults.ListingFormat
+    }
+    if ($Merged.SortBy -notin @('Name', 'Size', 'Time', 'Type')) {
+        $Merged.SortBy = $Defaults.SortBy
+    }
+    if ($Merged.Colors -notin @('default', 'dark', 'light')) {
+        $Merged.Colors = $Defaults.Colors
+    }
+    return $Merged
+}
 
 function Get-XcdConfig {
     $configPath = Join-Path $HOME '.xcd.json'
@@ -243,25 +297,27 @@ $defaultConfig = @{
         foreach ($key in $defaultConfig.Keys) { $merged[$key] = $defaultConfig[$key] }
     }
 
-    # Environment variables take precedence over file config
+    # Environment variables take precedence over file config.
+    # Typed values are checked in Resolve-XcdConfig so a bad value falls back
+    # instead of throwing on the next listing.
     if ($env:XCD_MD_VIEWER)          { $merged.MarkdownViewer = $env:XCD_MD_VIEWER }
     if ($env:XCD_IMAGE_VIEWER)       { $merged.ImageViewer = $env:XCD_IMAGE_VIEWER }
     if ($env:XCD_VIDEO_VIEWER)       { $merged.VideoViewer = $env:XCD_VIDEO_VIEWER }
     if ($env:XCD_BUN_PLAYER_PATH)    { $merged.BunPlayerPath = $env:XCD_BUN_PLAYER_PATH }
-    if ($env:XCD_SHOW_HIDDEN)        { $merged.ShowHidden = [bool]::Parse($env:XCD_SHOW_HIDDEN) }
-    if ($env:XCD_GIT_STATUS)         { $merged.GitStatus = [bool]::Parse($env:XCD_GIT_STATUS) }
+    if ($env:XCD_SHOW_HIDDEN)        { $merged.ShowHidden = $env:XCD_SHOW_HIDDEN }
+    if ($env:XCD_GIT_STATUS)         { $merged.GitStatus = $env:XCD_GIT_STATUS }
     if ($env:XCD_COLORS)             { $merged.Colors = $env:XCD_COLORS }
-    if ($env:XCD_ICONS)              { $merged.Icons = [bool]::Parse($env:XCD_ICONS) }
+    if ($env:XCD_ICONS)              { $merged.Icons = $env:XCD_ICONS }
     if ($env:XCD_LISTING_FORMAT)     { $merged.ListingFormat = $env:XCD_LISTING_FORMAT }
-    if ($env:XCD_TREE_DEPTH)         { $merged.TreeDepth = [int]$env:XCD_TREE_DEPTH }
-    if ($env:XCD_SHOW_SIZES)         { $merged.ShowSizes = [bool]::Parse($env:XCD_SHOW_SIZES) }
-    if ($env:XCD_HUMAN_READABLE)     { $merged.HumanReadableSizes = [bool]::Parse($env:XCD_HUMAN_READABLE) }
+    if ($env:XCD_TREE_DEPTH)         { $merged.TreeDepth = $env:XCD_TREE_DEPTH }
+    if ($env:XCD_SHOW_SIZES)         { $merged.ShowSizes = $env:XCD_SHOW_SIZES }
+    if ($env:XCD_HUMAN_READABLE)     { $merged.HumanReadableSizes = $env:XCD_HUMAN_READABLE }
     if ($env:XCD_SORT_BY)            { $merged.SortBy = $env:XCD_SORT_BY }
-    if ($env:XCD_SORT_DESC)          { $merged.SortDescending = [bool]::Parse($env:XCD_SORT_DESC) }
-    if ($env:XCD_SHOW_PERMISSIONS)   { $merged.ShowPermissions = [bool]::Parse($env:XCD_SHOW_PERMISSIONS) }
-    if ($env:XCD_SHOW_OWNER)         { $merged.ShowOwner = [bool]::Parse($env:XCD_SHOW_OWNER) }
+    if ($env:XCD_SORT_DESC)          { $merged.SortDescending = $env:XCD_SORT_DESC }
+    if ($env:XCD_SHOW_PERMISSIONS)   { $merged.ShowPermissions = $env:XCD_SHOW_PERMISSIONS }
+    if ($env:XCD_SHOW_OWNER)         { $merged.ShowOwner = $env:XCD_SHOW_OWNER }
 
-    return $merged
+    return (Resolve-XcdConfig -Merged $merged -Defaults $defaultConfig)
 }
 
 # ============================================================================
@@ -526,7 +582,8 @@ function Format-XcdTreeView {
         [hashtable]$Colors,
         [hashtable]$Config,
         [int]$CurrentDepth = 0,
-        [string]$Prefix = ''
+        [string]$Prefix = '',
+        [string]$RelativeDir = ''
     )
 
     if ($CurrentDepth -ge $Config.TreeDepth) { return }
@@ -557,7 +614,8 @@ function Format-XcdTreeView {
         if ($isLastItem) { $nextPrefix = $Prefix + '    ' } else { $nextPrefix = $Prefix + '│   ' }
 
         $name = $item.Name
-        $gitCode = if ($GitStatus.ContainsKey($name)) { $GitStatus[$name] } else { '' }
+        $relativePath = if ($RelativeDir) { "$RelativeDir/$name" } else { $name }
+        $gitCode = if ($GitStatus.ContainsKey($relativePath)) { $GitStatus[$relativePath] } else { '' }
         $git = if ($gitCode) { " [$gitCode]" } else { '' }
 
         if ($item.PSIsContainer) {
@@ -585,7 +643,7 @@ function Format-XcdTreeView {
 
         if ($item.PSIsContainer) {
             Format-XcdTreeView -RootDir $item -GitStatus $GitStatus -Colors $Colors -Config $Config `
-                -CurrentDepth ($CurrentDepth + 1) -Prefix $nextPrefix
+                -CurrentDepth ($CurrentDepth + 1) -Prefix $nextPrefix -RelativeDir $relativePath
         }
     }
 }
@@ -683,9 +741,12 @@ function Show-XcdDirectory {
         # Sort items
         $items = Get-XcdSortedItem -Items $items -SortBy $sortBy -Descending $sortDesc
 
-        # Porcelain paths are relative to the repo root. Strip the current directory prefix
-        # so a listing inside a subdirectory still matches child names.
-        $gitStatus = @{}
+        # Porcelain v1 paths are relative to the repo root, including with -z.
+        # -z keeps names literal, so quotes and the characters " -> " are not syntax.
+        # A rename record is "XY <new>\0<old>\0": the path on the status record is the
+        # new name, and the following field is the old name.
+        $flatStatus = @{}
+        $treeStatus = @{}
         if ($script:XcdConfig.GitStatus) {
             try {
                 $prefix = git rev-parse --show-prefix 2>$null
@@ -693,26 +754,31 @@ function Show-XcdDirectory {
                     $prefix = @($prefix)[0]
                     if (-not $prefix) { $prefix = '' }
                     $prefix = ($prefix -replace '\\', '/').Trim()
-                    $gitOutput = @(git status --porcelain 2>$null)
-                    if ($LASTEXITCODE -eq 0) {
-                        foreach ($line in $gitOutput) {
-                            if ($line -notmatch '^(..)\s+(.+)$') { continue }
-                            $code = $matches[1]
-                            $path = $matches[2].Trim()
-                            if ($path -match ' -> ') {
-                                $path = ($path -split ' -> ', 2)[-1].Trim()
+                    $raw = git status --porcelain=v1 -z 2>$null
+                    if ($LASTEXITCODE -eq 0 -and $raw) {
+                        $text = if ($raw -is [System.Array]) { $raw -join "`n" } else { [string]$raw }
+                        $parts = @($text -split ([char]0))
+                        $index = 0
+                        while ($index -lt $parts.Count) {
+                            $entry = $parts[$index]
+                            $index++
+                            if (-not $entry -or $entry.Length -lt 4) { continue }
+                            $code = $entry.Substring(0, 2)
+                            $path = $entry.Substring(3)
+                            if ($code.Contains('R') -or $code.Contains('C')) {
+                                if ($index -lt $parts.Count) { $index++ }
                             }
-                            $path = $path.Trim('"') -replace '\\', '/'
+                            $path = ($path -replace '\\', '/').TrimEnd('/')
                             if ($prefix -and $path.StartsWith($prefix)) {
                                 $path = $path.Substring($prefix.Length)
                             }
                             elseif ($prefix) {
                                 continue
                             }
+                            if (-not $path) { continue }
+                            if (-not $treeStatus.ContainsKey($path)) { $treeStatus[$path] = $code }
                             $name = ($path -split '/')[0]
-                            if ($name -and -not $gitStatus.ContainsKey($name)) {
-                                $gitStatus[$name] = $code
-                            }
+                            if ($name -and -not $flatStatus.ContainsKey($name)) { $flatStatus[$name] = $code }
                         }
                     }
                 }
@@ -721,6 +787,7 @@ function Show-XcdDirectory {
                 Write-Verbose "xcd: git status unavailable: $($_.Exception.Message)"
             }
         }
+        $gitStatus = if ($format -eq 'tree') { $treeStatus } else { $flatStatus }
 
         # Get color scheme
         $colors = Get-XcdColorScheme -Scheme $script:XcdConfig.Colors

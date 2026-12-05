@@ -1,4 +1,7 @@
 # Manual only. Do not add push, pull_request, or tag triggers.
+# This copy refuses every ref except the default branch before it reads the
+# API key, then checks that branch out. A dispatch uses the selected branch's
+# copy of this file, so only people who may publish should be able to run it.
 name: Publish PowerShell Gallery
 
 on:
@@ -11,7 +14,20 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Require the default branch
+        shell: pwsh
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $defaultRef = "refs/heads/$($env:DEFAULT_BRANCH)"
+          if ($env:GITHUB_REF -ne $defaultRef) {
+              throw "Publish runs only from $defaultRef. This dispatch is $($env:GITHUB_REF)."
+          }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Publish Xcd
         shell: pwsh

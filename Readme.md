@@ -59,13 +59,13 @@ Import-Module .\Xcd.psd1 -Force
 
 Publishing is a manual step. The `Publish PowerShell Gallery` workflow runs only from the Actions tab. It does not run on push or on a tag.
 
-1. Choose a license, add a `LICENSE` file, and set `PrivateData.PSData.LicenseUri` in `Xcd.psd1` to the https URL of that file. The package can be packed without `LicenseUri`. Do not publish a license you have not chosen.
+1. The repository includes an MIT `LICENSE` and `Xcd.psd1` sets `PrivateData.PSData.LicenseUri` to its public URL on the default branch.
 2. Bump `ModuleVersion` if that version is already on the Gallery. The Gallery rejects a second upload of the same version.
 3. Create an API key at https://www.powershellgallery.com/account/apikeys and store it as the repository secret `PSGALLERY_API_KEY`.
-4. Actions → Publish PowerShell Gallery → Run workflow.
+4. Actions → Publish PowerShell Gallery → Run workflow, with the branch set to the default branch. The workflow stops if another ref is selected, and it publishes the default branch.
 5. Confirm https://www.powershellgallery.com/packages/Xcd .
 
-`packaging/Publish-Xcd.ps1` stages only `Xcd.psd1`, `Xcd.psm1`, and `README.md` into a folder named `Xcd`. `Publish-Module` uses that folder name as the module name. Do not point it at the repository root.
+`packaging/Publish-Xcd.ps1` stages `Xcd.psd1`, `Xcd.psm1`, `README.md`, and `LICENSE` into a folder named `Xcd`. `Publish-Module` uses that folder name as the module name. Do not point it at the repository root.
 
 Listing flags (`-Format`, `-Long`, `-Tree`, `-Sort`, and the size switches) apply to the current directory. `xcd some\path -Format tree` is not a valid parameter combination; a directory path changes location.
 
@@ -185,4 +185,4 @@ Optional but recommended:
 
 ## License
 
-No license is chosen yet. This repository has no `LICENSE` file. `Xcd.psd1` does not set `LicenseUri` until that file exists and its public URL is known. An earlier manifest stored the text `MIT` in `LicenseUri`. That value is not a URI, and this README's previous MIT line was not backed by a license file. PowerShell Gallery's `LicenseUri` and a winget `License` field both need a real license URL.
+MIT. See [LICENSE](LICENSE). The module manifest sets `LicenseUri` to https://github.com/involvex/xcd/blob/main/LICENSE for PowerShell Gallery and winget metadata.

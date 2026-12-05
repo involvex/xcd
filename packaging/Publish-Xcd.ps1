@@ -19,24 +19,31 @@ $env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
 $sourceRoot = Split-Path -Path $PSScriptRoot -Parent
 $stageParent = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('xcd-stage-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path -Path $stageParent -ChildPath 'Xcd'
-New-Item -ItemType Directory -Path $stage | Out-Null
+try {
+    New-Item -ItemType Directory -Path $stage | Out-Null
 
-Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Xcd.psd1') -Destination $stage
-Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Xcd.psm1') -Destination $stage
-Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Readme.md') -Destination (Join-Path -Path $stage -ChildPath 'README.md')
+    Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Xcd.psd1') -Destination $stage
+    Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Xcd.psm1') -Destination $stage
+    Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Readme.md') -Destination (Join-Path -Path $stage -ChildPath 'README.md')
+    Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'LICENSE') -Destination $stage
 
-$manifestPath = Join-Path -Path $stage -ChildPath 'Xcd.psd1'
-$info = Test-ModuleManifest -Path $manifestPath -ErrorAction Stop
-if (-not $info.ExportedFunctions.ContainsKey('xcd')) {
-    throw "Staged manifest does not export xcd."
+    $manifestPath = Join-Path -Path $stage -ChildPath 'Xcd.psd1'
+    $info = Test-ModuleManifest -Path $manifestPath -ErrorAction Stop
+    if (-not $info.ExportedFunctions.ContainsKey('xcd')) {
+        throw "Staged manifest does not export xcd."
+    }
+
+    $licenseUri = $info.PrivateData.PSData.LicenseUri
+    if ($licenseUri -and ($licenseUri -notmatch '^https?://')) {
+        throw "LicenseUri must be an http(s) URL or omitted. Current value: $licenseUri"
+    }
+
+    Write-Verbose "Publishing $($info.Name) $($info.Version) from $stage to $Repository"
+    # SkipAutomaticTags avoids a PowerShellGet 2.2.6 tag that embeds a local file path.
+    Publish-Module -Path $stage -Repository $Repository -NuGetApiKey $NuGetApiKey -SkipAutomaticTags -WhatIf:$WhatIf -ErrorAction Stop
 }
-
-$licenseUri = $info.PrivateData.PSData.LicenseUri
-if ($licenseUri -and ($licenseUri -notmatch '^https?://')) {
-    throw "LicenseUri must be an http(s) URL or omitted. Current value: $licenseUri"
+finally {
+    if ($stageParent -and (Test-Path -LiteralPath $stageParent)) {
+        Remove-Item -LiteralPath $stageParent -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
-
-Write-Verbose "Publishing $($info.Name) $($info.Version) from $stage to $Repository"
-# SkipAutomaticTags avoids a PowerShellGet 2.2.6 tag that embeds a local file path.
-Publish-Module -Path $stage -Repository $Repository -NuGetApiKey $NuGetApiKey -SkipAutomaticTags -WhatIf:$WhatIf -ErrorAction Stop
-Write-Output $stage
