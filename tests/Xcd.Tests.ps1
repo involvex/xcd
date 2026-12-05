@@ -1,11 +1,32 @@
 BeforeAll {
+    function script:Clear-XcdReadOnly {
+        param([string]$Path)
+        if (-not $Path -or -not (Test-Path -LiteralPath $Path)) {
+            return
+        }
+        # git marks .git/objects as read-only. [IO.Directory]::Delete on Windows
+        # refuses those files, so Pester cannot remove TestDrive.
+        $readOnly = [System.IO.FileAttributes]::ReadOnly
+        Get-ChildItem -LiteralPath $Path -Force -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.Attributes -band $readOnly) {
+                $_.Attributes = $_.Attributes -band (-bnot $readOnly)
+            }
+        }
+    }
+
     $script:originalLocation = Get-Location
     $script:manifestPath = (Resolve-Path (Join-Path $PSScriptRoot '../Xcd.psd1')).Path
     Import-Module $script:manifestPath -Force
 }
 
 AfterAll {
-    Set-Location $script:originalLocation
+    if ($script:originalLocation) {
+        Set-Location -LiteralPath $script:originalLocation.Path
+        if ($script:originalLocation.Provider.Name -eq 'FileSystem') {
+            [Environment]::CurrentDirectory = $script:originalLocation.ProviderPath
+        }
+    }
+    Clear-XcdReadOnly -Path $TestDrive
     Remove-Module Xcd -Force -ErrorAction SilentlyContinue
 }
 
@@ -135,6 +156,10 @@ Describe 'xcd' {
             }
         }
         finally {
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+            Clear-XcdReadOnly -Path $repo
             Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
             Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
         }
