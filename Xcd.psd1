@@ -1,5 +1,3 @@
-# LicenseUri is omitted on purpose. There is no LICENSE file yet.
-# Do not set LicenseUri until the owner chooses a license and adds a real https URL.
 @{
     RootModule        = 'Xcd.psm1'
     ModuleVersion     = '1.1.1'
@@ -16,12 +14,13 @@
         PSData = @{
             Tags         = @('cd', 'navigation', 'directory', 'markdown', 'git', 'pwsh')
             ProjectUri   = 'https://github.com/involvex/xcd'
+            LicenseUri   = 'https://github.com/involvex/xcd/blob/main/LICENSE'
             ReleaseNotes = @'
 1.1.1
 - Directory listing options from ~/.xcd.json and XCD_* apply when those flags are omitted.
 - Git status works in a subdirectory of a repository, not only in the repo root.
 - Tab completion lists image and video files.
-- Module manifest can be packed with Publish-Module. LicenseUri is unset until a license is chosen.
+- Module manifest can be packed with Publish-Module. MIT license and LicenseUri for the Gallery.
 
 1.1.0
 - Terminal video playback (mpv, then bun-terminal-media-player, then the OS default).

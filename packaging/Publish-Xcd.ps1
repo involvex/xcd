@@ -25,6 +25,7 @@ try {
     Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Xcd.psd1') -Destination $stage
     Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Xcd.psm1') -Destination $stage
     Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'Readme.md') -Destination (Join-Path -Path $stage -ChildPath 'README.md')
+    Copy-Item -Path (Join-Path -Path $sourceRoot -ChildPath 'LICENSE') -Destination $stage
 
     $manifestPath = Join-Path -Path $stage -ChildPath 'Xcd.psd1'
     $info = Test-ModuleManifest -Path $manifestPath -ErrorAction Stop

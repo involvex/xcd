@@ -101,4 +101,4 @@ Do not publish the repository root. `Publish-Module` uses the folder name as the
 ./packaging/Publish-Xcd.ps1 -Repository PSGallery -NuGetApiKey $key
 ```
 
-The GitHub workflow `Publish PowerShell Gallery` is `workflow_dispatch` only. Run it from the default branch. It needs the `PSGALLERY_API_KEY` secret. `LicenseUri` stays unset until a `LICENSE` file exists.
+The GitHub workflow `Publish PowerShell Gallery` is `workflow_dispatch` only. Run it from the default branch. It needs the `PSGALLERY_API_KEY` secret. The manifest points `LicenseUri` at the MIT `LICENSE` on the default branch.

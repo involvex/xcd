@@ -43,7 +43,7 @@ Describe 'manifest' {
         $info.RootModule | Should -Be 'Xcd.psm1'
         @($info.ExportedFunctions.Keys) | Should -Be @('xcd')
         $info.PrivateData.PSData.ProjectUri | Should -Be 'https://github.com/involvex/xcd'
-        $info.PrivateData.PSData.LicenseUri | Should -BeNullOrEmpty
+        $info.PrivateData.PSData.LicenseUri | Should -Be 'https://github.com/involvex/xcd/blob/main/LICENSE'
     }
 }
 
