@@ -49,14 +49,13 @@ xcd -Long              # Shortcut for long format
 - ✅ Config management: `xcd -ShowConfig`, `xcd -EditConfig`
 - ✅ Proper module structure with manifest
 - ✅ Error handling with friendly messages
+- ✅ **Fuzzy directory jump** (optional): `JumpEnabled` + `zoxide` when the target is not an existing path; `JumpTool` `fzf` for interactive `zoxide query -i`
 
 ---
 
 ## Remaining Enhancements (Priority Order)
 
 ### High
-
-- [ ] **Fuzzy directory jump** - integrate zoxide/fzf for `xcd foo` → jump to best match
 - [ ] **Recent directories** - track frecency, suggest on empty `xcd`
 
 ### Medium

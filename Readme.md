@@ -10,6 +10,7 @@ Extended `cd` for PowerShell with intelligent file handling, markdown/image view
 - **Git awareness**: Shows git status (clean/modified/untracked) in directory listings
 - **Enhanced listings**: Multiple formats (default, long, tree, columns), sorting, human-readable sizes, color schemes
 - **Configurable**: Persistent `~/.xcd.json` + environment variable overrides
+- **Optional fuzzy jump**: When enabled, `zoxide` resolves unknown path tokens to a directory (existing paths always win)
 - **Tab completion**: Directories, `.md` files, image/video files, and parameter names
 - **Full help**: `Get-Help xcd` with examples
 
@@ -92,6 +93,11 @@ xcd -NoSizes                  # Hide file sizes
 # Navigate (like cd)
 xcd ~/projects/my-app
 xcd ..
+xcd myproj            # With JumpEnabled + zoxide: fuzzy jump when myproj is not a path
+
+# Fuzzy jump (optional, requires zoxide)
+# Set "JumpEnabled": true in ~/.xcd.json or $env:XCD_JUMP_ENABLED = 'true'
+xcd src backend       # zoxide query -- src backend
 
 # View files
 xcd README.md          # Markdown viewer (glow/mdcat/bat fallback)
@@ -126,7 +132,9 @@ Create `~/.xcd.json` (or run `xcd -EditConfig`):
   "SortBy": "Name",
   "SortDescending": false,
   "ShowPermissions": false,
-  "ShowOwner": false
+  "ShowOwner": false,
+  "JumpEnabled": false,
+  "JumpTool": "zoxide"
 }
 ```
 
@@ -150,6 +158,8 @@ Create `~/.xcd.json` (or run `xcd -EditConfig`):
 | `SortDescending` | `true`, `false` | Reverse sort order |
 | `ShowPermissions` | `true`, `false` | Show permissions in long format |
 | `ShowOwner` | `true`, `false` | Show owner in long format |
+| `JumpEnabled` | `true`, `false` | Use zoxide when the target is not an existing path (default `false`) |
+| `JumpTool` | `zoxide`, `fzf` | `zoxide` = non-interactive query; `fzf` = `zoxide query -i` (needs `fzf` in PATH) |
 
 ### Environment Variable Overrides
 
@@ -162,6 +172,9 @@ Listing-specific overrides:
 
 Video overrides:
 - `XCD_VIDEO_VIEWER`, `XCD_BUN_PLAYER_PATH`
+
+Jump overrides:
+- `XCD_JUMP_ENABLED`, `XCD_JUMP_TOOL`
 
 ## Dependencies
 
@@ -177,6 +190,8 @@ Optional but recommended:
 | `mpv` | Video playback (primary) | `scoop install mpv` / `brew install mpv` |
 | `bun-terminal-media-player` | In-terminal ASCII video (Windows-only fallback) | `git clone https://github.com/involvex/bun-terminal-media-player.git ~/.bun-terminal-media-player` then `bun install` |
 | `git` | Git status in listings | Built-in |
+| `zoxide` | Fuzzy directory jump when `JumpEnabled` | `winget install ajeetdsouza.zoxide` / `scoop install zoxide` |
+| `fzf` | Interactive picker when `JumpTool` is `fzf` | `scoop install fzf` / `winget install junegunn.fzf` |
 
 ## Requirements
 
