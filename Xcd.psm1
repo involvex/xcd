@@ -90,6 +90,10 @@
     xcd -Format columns
     Shows directory in column layout.
 
+.EXAMPLE
+    xcd myproject
+    With JumpEnabled and zoxide installed, jumps to the best matching directory when myproject is not an existing path.
+
 .NOTES
     Requires PowerShell 7+ for best experience.
     Optional dependencies: glow, mdcat, bat, bun, catimg, git, mpv.
@@ -110,6 +114,8 @@
     - XCD_SORT_DESC: reverse sort order (true/false)
     - XCD_SHOW_PERMISSIONS: show permissions in long format (true/false)
     - XCD_SHOW_OWNER: show owner in long format (true/false)
+    - XCD_JUMP_ENABLED: enable fuzzy directory jump via zoxide (true/false)
+    - XCD_JUMP_TOOL: jump UI mode (zoxide, fzf) — fzf uses interactive zoxide query (-i)
 #>
 
 function xcd {
@@ -191,6 +197,11 @@ function xcd {
         return Set-Location -Path $target
     }
 
+    if ($script:XcdConfig.JumpEnabled) {
+        $query = ($Path -join ' ').Trim()
+        return Invoke-XcdZoxideJump -Query $query
+    }
+
     # Fallback: let PowerShell handle it (aliases, drives, etc.)
     try {
         Set-Location -Path $target -ErrorAction Stop
@@ -241,7 +252,7 @@ function Resolve-XcdConfig {
     param($Merged, $Defaults)
     $boolKeys = @(
         'ShowHidden', 'GitStatus', 'Icons', 'ShowSizes', 'HumanReadableSizes',
-        'SortDescending', 'ShowPermissions', 'ShowOwner'
+        'SortDescending', 'ShowPermissions', 'ShowOwner', 'JumpEnabled'
     )
     foreach ($key in $boolKeys) {
         $Merged[$key] = ConvertTo-XcdBoolValue $Merged[$key] ([bool]$Defaults[$key])
@@ -256,12 +267,15 @@ function Resolve-XcdConfig {
     if ($Merged.Colors -notin @('default', 'dark', 'light')) {
         $Merged.Colors = $Defaults.Colors
     }
+    if ($Merged.JumpTool -notin @('zoxide', 'fzf')) {
+        $Merged.JumpTool = $Defaults.JumpTool
+    }
     return $Merged
 }
 
 function Get-XcdConfig {
     $configPath = Join-Path $HOME '.xcd.json'
-$defaultConfig = @{
+    $defaultConfig = @{
         MarkdownViewer       = 'auto'   # auto, glow, mdcat, bun, bat, cat
         ImageViewer          = 'auto'   # auto, catimg
         VideoViewer          = 'auto'   # auto, mpv, bun, system
@@ -278,6 +292,8 @@ $defaultConfig = @{
         SortDescending       = $false
         ShowPermissions      = $false
         ShowOwner            = $false
+        JumpEnabled          = $false   # opt-in: requires external zoxide
+        JumpTool             = 'zoxide' # zoxide = query; fzf = zoxide query -i (interactive)
     }
 
     $merged = @{}
@@ -316,6 +332,8 @@ $defaultConfig = @{
     if ($env:XCD_SORT_DESC)          { $merged.SortDescending = $env:XCD_SORT_DESC }
     if ($env:XCD_SHOW_PERMISSIONS)   { $merged.ShowPermissions = $env:XCD_SHOW_PERMISSIONS }
     if ($env:XCD_SHOW_OWNER)         { $merged.ShowOwner = $env:XCD_SHOW_OWNER }
+    if ($env:XCD_JUMP_ENABLED)       { $merged.JumpEnabled = $env:XCD_JUMP_ENABLED }
+    if ($env:XCD_JUMP_TOOL)          { $merged.JumpTool = $env:XCD_JUMP_TOOL }
 
     return (Resolve-XcdConfig -Merged $merged -Defaults $defaultConfig)
 }
@@ -477,6 +495,70 @@ function Resolve-XcdPath {
     $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($raw)
 
     return $resolved
+}
+
+function Resolve-XcdZoxideDestination {
+    param(
+        [string]$Query,
+        [bool]$Interactive
+    )
+
+    $zoxideArgs = @('query')
+    if ($Interactive) { $zoxideArgs += '-i' }
+    $zoxideArgs += '--'
+    $zoxideArgs += @($Query -split '\s+', [System.StringSplitOptions]::RemoveEmptyEntries)
+
+    $output = & zoxide @zoxideArgs 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        return $null
+    }
+    $line = if ($output -is [System.Array]) { ($output | Select-Object -Last 1) } else { [string]$output }
+    $line = $line.Trim()
+    if ([string]::IsNullOrWhiteSpace($line)) { return $null }
+    return $line
+}
+
+function Invoke-XcdZoxideJump {
+    param([string]$Query)
+
+    if ([string]::IsNullOrWhiteSpace($Query)) {
+        Write-Warning 'xcd: Jump requires a search query.'
+        return 1
+    }
+
+    if (-not (Get-Command zoxide -ErrorAction SilentlyContinue)) {
+        Write-Host 'xcd: zoxide is not installed. Fuzzy jump requires zoxide.' -ForegroundColor Yellow
+        Write-Host '  Install: winget install ajeetdsouza.zoxide' -ForegroundColor Gray
+        Write-Host '           scoop install zoxide' -ForegroundColor Gray
+        return 1
+    }
+
+    $interactive = $script:XcdConfig.JumpTool -eq 'fzf'
+    if ($interactive -and -not (Get-Command fzf -ErrorAction SilentlyContinue)) {
+        Write-Host 'xcd: JumpTool is set to fzf but fzf was not found in PATH.' -ForegroundColor Yellow
+        Write-Host '  Install: scoop install fzf   (or winget install junegunn.fzf)' -ForegroundColor Gray
+        return 1
+    }
+
+    try {
+        $dest = Resolve-XcdZoxideDestination -Query $Query -Interactive $interactive
+    }
+    catch {
+        Write-Verbose "xcd: zoxide query failed: $($_.Exception.Message)"
+        $dest = $null
+    }
+
+    if (-not $dest) {
+        Write-Host "xcd: No zoxide match for '$Query'." -ForegroundColor Yellow
+        return 1
+    }
+
+    if (-not (Test-Path -LiteralPath $dest)) {
+        Write-Host "xcd: zoxide returned a path that does not exist: $dest" -ForegroundColor Yellow
+        return 1
+    }
+
+    Set-Location -LiteralPath $dest
 }
 
 # ============================================================================

@@ -222,6 +222,118 @@ Describe 'xcd' {
         }
     }
 
+    It 'does not use zoxide jump when the target path already exists' {
+        $dir = Join-Path $TestDrive 'jump-exists'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $env:XCD_JUMP_ENABLED = 'true'
+        try {
+            Set-Location $TestDrive
+            Mock Invoke-XcdZoxideJump -ModuleName Xcd { throw 'zoxide jump should not run for an existing path' }
+            xcd 'jump-exists'
+            Should -Invoke Invoke-XcdZoxideJump -ModuleName Xcd -Times 0 -Exactly
+            (Get-Location).ProviderPath | Should -Be ([System.IO.Path]::GetFullPath($dir))
+        }
+        finally {
+            Remove-Item Env:XCD_JUMP_ENABLED -ErrorAction SilentlyContinue
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+        }
+    }
+
+    It 'uses zoxide jump only when the target is not an existing path' {
+        $env:XCD_JUMP_ENABLED = 'true'
+        $jumpDir = Join-Path $TestDrive 'zoxide-target'
+        New-Item -ItemType Directory -Path $jumpDir -Force | Out-Null
+        try {
+            Set-Location $TestDrive
+            Mock Invoke-XcdZoxideJump -ModuleName Xcd {
+                param($Query)
+                $Query | Should -Be 'not-a-real-folder-name'
+                Set-Location -LiteralPath $jumpDir
+            }
+            xcd 'not-a-real-folder-name'
+            Should -Invoke Invoke-XcdZoxideJump -ModuleName Xcd -Times 1 -Exactly
+            (Get-Location).ProviderPath | Should -Be ([System.IO.Path]::GetFullPath($jumpDir))
+        }
+        finally {
+            Remove-Item Env:XCD_JUMP_ENABLED -ErrorAction SilentlyContinue
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+        }
+    }
+
+    It 'does not jump when JumpEnabled is false' {
+        $env:XCD_JUMP_ENABLED = 'false'
+        try {
+            Set-Location $TestDrive
+            Mock Invoke-XcdZoxideJump -ModuleName Xcd { throw 'jump should be disabled' }
+            $code = xcd 'missing-path-xyz' -ErrorAction SilentlyContinue
+            $code | Should -Be 1
+            Should -Invoke Invoke-XcdZoxideJump -ModuleName Xcd -Times 0 -Exactly
+        }
+        finally {
+            Remove-Item Env:XCD_JUMP_ENABLED -ErrorAction SilentlyContinue
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+        }
+    }
+
+    It 'prints an install hint when zoxide is missing' {
+        try {
+            InModuleScope Xcd {
+                $script:jumpHostText = [System.Text.StringBuilder]::new()
+                Mock Get-Command { return $null }
+                Mock Write-Host {
+                    param([object]$Object)
+                    [void]$script:jumpHostText.Append([string]$Object)
+                }
+                $code = Invoke-XcdZoxideJump -Query 'foo'
+                $code | Should -Be 1
+                $script:jumpHostText.ToString() | Should -Match 'zoxide is not installed'
+            }
+        }
+        finally {
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+        }
+    }
+
+    It 'uses interactive zoxide query when JumpTool is fzf' {
+        $env:XCD_JUMP_ENABLED = 'true'
+        $env:XCD_JUMP_TOOL = 'fzf'
+        $jumpDir = Join-Path $TestDrive 'fzf-target'
+        New-Item -ItemType Directory -Path $jumpDir -Force | Out-Null
+        try {
+            Set-Location $TestDrive
+            Mock Get-Command -ModuleName Xcd {
+                param($Name)
+                if ($Name -in @('zoxide', 'fzf')) {
+                    return [PSCustomObject]@{ Name = $Name; CommandType = 'Application' }
+                }
+                return $null
+            }
+            Mock Resolve-XcdZoxideDestination -ModuleName Xcd {
+                param($Query, $Interactive)
+                $Interactive | Should -Be $true
+                $Query | Should -Be 'search terms'
+                return $jumpDir
+            }
+            xcd 'search terms'
+            (Get-Location).ProviderPath | Should -Be ([System.IO.Path]::GetFullPath($jumpDir))
+        }
+        finally {
+            Remove-Item Env:XCD_JUMP_ENABLED -ErrorAction SilentlyContinue
+            Remove-Item Env:XCD_JUMP_TOOL -ErrorAction SilentlyContinue
+            if ($script:originalLocation) {
+                Set-Location -LiteralPath $script:originalLocation.Path
+            }
+        }
+    }
+
     It 'keeps git status for arrow names, non-ascii names, and nested tree paths' {
         $repo = Join-Path $TestDrive 'names'
         $nested = Join-Path $repo 'nested'
