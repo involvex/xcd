@@ -6,12 +6,13 @@
 
 ```
 xcd/
-├── Xcd.psd1       # Module manifest (v1.0.0)
-├── Xcd.psm1       # Module implementation
-├── Readme.md      # User documentation
-├── Agents.md      # AI agent guide
-├── Plan.md        # This file
-└── .gitignore     # Git ignore rules
+├── Xcd.psd1         # Module manifest
+├── Xcd.psm1         # Module implementation
+├── xcd.schema.json  # JSON Schema for ~/.xcd.json
+├── Readme.md        # User documentation
+├── Agents.md        # AI agent guide
+├── Plan.md          # This file
+└── .gitignore       # Git ignore rules
 ```
 
 **Usage:**
@@ -24,6 +25,7 @@ xcd ./README.md        # View markdown (glow/mdcat/bat fallback)
 xcd src/main.ts        # View code file (bat syntax highlight)
 xcd image.png          # View image (catimg)
 xcd -ShowConfig        # Display config
+xcd -ShowScheme        # Print JSON Schema for ~/.xcd.json
 xcd -EditConfig        # Open ~/.xcd.json in editor
 
 # Enhanced listings
@@ -46,7 +48,8 @@ xcd -Long              # Shortcut for long format
 - ✅ Tab completion (directories + *.md + image files + parameters)
 - ✅ Full comment-based help (`Get-Help xcd`)
 - ✅ Config file: `~/.xcd.json` with env var overrides (`XCD_*`)
-- ✅ Config management: `xcd -ShowConfig`, `xcd -EditConfig`
+- ✅ Config management: `xcd -ShowConfig`, `xcd -ShowScheme`, `xcd -EditConfig`
+- ✅ Config JSON Schema: `xcd.schema.json` (editor `$schema` + `xcd -ShowScheme`)
 - ✅ Proper module structure with manifest
 - ✅ Error handling with friendly messages
 - ✅ **Fuzzy directory jump** (optional): `JumpEnabled` + `zoxide` when the target is not an existing path; `JumpTool` `fzf` for interactive `zoxide query -i`

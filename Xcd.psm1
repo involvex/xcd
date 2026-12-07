@@ -46,6 +46,9 @@
 .PARAMETER ShowConfig
     Display current configuration.
 
+.PARAMETER ShowScheme
+    Print the JSON Schema for ~/.xcd.json (from xcd.schema.json next to the module).
+
 .EXAMPLE
     xcd
     Lists current directory with enhanced output.
@@ -94,6 +97,10 @@
     xcd myproject
     With JumpEnabled and zoxide installed, jumps to the best matching directory when myproject is not an existing path.
 
+.EXAMPLE
+    xcd -ShowScheme
+    Prints the JSON Schema for ~/.xcd.json (for editors and validation).
+
 .NOTES
     Requires PowerShell 7+ for best experience.
     Optional dependencies: glow, mdcat, bat, bun, catimg, git, mpv.
@@ -134,6 +141,9 @@ function xcd {
         [Parameter(ParameterSetName = 'Config')]
         [switch]$ShowConfig,
 
+        [Parameter(ParameterSetName = 'Config')]
+        [switch]$ShowScheme,
+
         [Parameter(ParameterSetName = 'Listing')]
         [ValidateSet('default','long','tree','columns')]
         [string]$Format,
@@ -170,6 +180,9 @@ function xcd {
     }
     if ($ShowConfig) {
         return Show-XcdConfig
+    }
+    if ($ShowScheme) {
+        return Show-XcdScheme
     }
 
     # --- Resolve target path ---
@@ -467,6 +480,29 @@ function Show-XcdConfig {
     $config.GetEnumerator() | ForEach-Object {
         Write-Host "  $($_.Key): $($_.Value)"
     }
+}
+
+function Get-XcdSchemePath {
+    $candidates = @(
+        (Join-Path $PSScriptRoot 'xcd.schema.json')
+        (Join-Path (Split-Path -Parent $PSScriptRoot) 'xcd.schema.json')
+    )
+    foreach ($path in $candidates) {
+        if (Test-Path -LiteralPath $path) { return $path }
+    }
+    return $null
+}
+
+function Show-XcdScheme {
+    $schemePath = Get-XcdSchemePath
+    if (-not $schemePath) {
+        Write-Error "xcd: Schema file not found. Expected xcd.schema.json next to the module ($PSScriptRoot)."
+        return 1
+    }
+    Write-Host "xcd config schema:" -ForegroundColor Cyan
+    Write-Host "  $schemePath"
+    Write-Host ""
+    Get-Content -LiteralPath $schemePath -Raw
 }
 
 # ============================================================================
@@ -1067,7 +1103,7 @@ Register-ArgumentCompleter -CommandName xcd -ScriptBlock {
     # Parameter name completions
     $paramNames = @(
         'Format', 'Depth', 'Long', 'Tree', 'Sort', 'Descending', 'Sizes', 'NoSizes',
-        'EditConfig', 'ShowConfig',
+        'EditConfig', 'ShowConfig', 'ShowScheme',
         'Path'
     )
 

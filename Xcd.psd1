@@ -1,6 +1,6 @@
 @{
     RootModule        = 'Xcd.psm1'
-    ModuleVersion     = '1.1.1'
+    ModuleVersion     = '1.1.2'
     GUID              = 'e7c6cb2c-55cc-4d5e-a94b-53d73ac0dfc1'
     Author            = 'involvex'
     Description       = 'Smart directory navigation and file viewing (extended cd)'
@@ -16,6 +16,10 @@
             ProjectUri   = 'https://github.com/involvex/xcd'
             LicenseUri   = 'https://github.com/involvex/xcd/blob/main/LICENSE'
             ReleaseNotes = @'
+1.1.2
+- Ship xcd.schema.json for ~/.xcd.json editor validation.
+- Add xcd -ShowScheme to print the config schema.
+
 1.1.1
 - Directory listing options from ~/.xcd.json and XCD_* apply when those flags are omitted.
 - Git status works in a subdirectory of a repository, not only in the repo root.

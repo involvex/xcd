@@ -108,15 +108,17 @@ xcd document.pdf       # Raw content fallback
 
 # Config management
 xcd -ShowConfig        # Display current config
+xcd -ShowScheme        # Print JSON Schema for ~/.xcd.json
 xcd -EditConfig        # Open ~/.xcd.json in $EDITOR/code/notepad
 ```
 
 ## Configuration
 
-Create `~/.xcd.json` (or run `xcd -EditConfig`):
+Create `~/.xcd.json` (or run `xcd -EditConfig`). Point `"$schema"` at the shipped schema for editor validation (`xcd -ShowScheme` prints it; after install it lives next to the module as `xcd.schema.json`).
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/involvex/xcd/refs/heads/main/xcd.schema.json",
   "MarkdownViewer": "auto",
   "ImageViewer": "auto",
   "VideoViewer": "auto",

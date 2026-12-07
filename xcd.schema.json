@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/involvex/xcd/blob/main/xcd.schema.json",
+  "title": "xcd configuration",
+  "description": "Schema for ~/.xcd.json — smart directory navigation settings for the Xcd PowerShell module.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for editor validation."
+    },
+    "MarkdownViewer": {
+      "type": "string",
+      "enum": ["auto", "glow", "mdcat", "bun", "bat", "cat"],
+      "default": "auto",
+      "description": "Markdown renderer. auto tries glow, then mdcat, bun, bat, cat."
+    },
+    "ImageViewer": {
+      "type": "string",
+      "enum": ["auto", "catimg"],
+      "default": "auto",
+      "description": "Terminal image preview tool."
+    },
+    "VideoViewer": {
+      "type": "string",
+      "enum": ["auto", "mpv", "bun", "system"],
+      "default": "auto",
+      "description": "Video player. auto tries mpv, then bun-terminal-media-player, then the OS default."
+    },
+    "BunPlayerPath": {
+      "type": "string",
+      "default": "~/.bun-terminal-media-player",
+      "description": "Clone location of bun-terminal-media-player."
+    },
+    "ShowHidden": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show hidden files in directory listings."
+    },
+    "GitStatus": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show git porcelain status next to entries."
+    },
+    "Colors": {
+      "type": "string",
+      "enum": ["default", "dark", "light"],
+      "default": "default",
+      "description": "Color scheme for directory listings."
+    },
+    "Icons": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show folder/file icons in listings."
+    },
+    "ListingFormat": {
+      "type": "string",
+      "enum": ["default", "long", "tree", "columns"],
+      "default": "default",
+      "description": "Default directory listing format."
+    },
+    "TreeDepth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20,
+      "default": 1,
+      "description": "Maximum depth for tree view (0 = unlimited)."
+    },
+    "ShowSizes": {
+      "type": "boolean",
+      "default": true,
+      "description": "Show file sizes in listings."
+    },
+    "HumanReadableSizes": {
+      "type": "boolean",
+      "default": true,
+      "description": "Format sizes as 1.2K / 3.4M instead of raw bytes."
+    },
+    "SortBy": {
+      "type": "string",
+      "enum": ["Name", "Size", "Time", "Type"],
+      "default": "Name",
+      "description": "Default sort field for listings."
+    },
+    "SortDescending": {
+      "type": "boolean",
+      "default": false,
+      "description": "Reverse the default sort order."
+    },
+    "ShowPermissions": {
+      "type": "boolean",
+      "default": false,
+      "description": "Show permissions in long format."
+    },
+    "ShowOwner": {
+      "type": "boolean",
+      "default": false,
+      "description": "Show owner in long format."
+    },
+    "JumpEnabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true and the target is not an existing path, resolve it via zoxide (requires zoxide on PATH)."
+    },
+    "JumpTool": {
+      "type": "string",
+      "enum": ["zoxide", "fzf"],
+      "default": "zoxide",
+      "description": "Jump UI: zoxide = non-interactive query; fzf = zoxide query -i (needs fzf in PATH)."
+    }
+  }
+}

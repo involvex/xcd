@@ -29,7 +29,7 @@ else {
     $userModules = Join-Path $HOME '.local/share/powershell/Modules'
 }
 $modulePath = Join-Path $userModules 'Xcd'
-$files = @('Xcd.psd1', 'Xcd.psm1', 'Readme.md')
+$files = @('Xcd.psd1', 'Xcd.psm1', 'xcd.schema.json', 'Readme.md')
 
 # A partial directory (a download that died after the folder was created) is not an install.
 $installed = Test-Path -LiteralPath $modulePath
@@ -148,6 +148,7 @@ Write-Host ""
 Write-Host "Quick test:" -ForegroundColor Green
 Write-Host "  xcd              # List current directory with git status" -ForegroundColor Cyan
 Write-Host "  xcd -ShowConfig  # Show configuration" -ForegroundColor Cyan
+Write-Host "  xcd -ShowScheme  # Print ~/.xcd.json JSON Schema" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Optional: Replace cd entirely" -ForegroundColor Yellow
 Write-Host "  Set-Alias cd xcd" -ForegroundColor Cyan

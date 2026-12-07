@@ -6,19 +6,20 @@ This file guides AI agents working on the xcd PowerShell module.
 
 ```
 xcd/
-├── Xcd.psd1       # Module manifest (version, metadata)
-├── Xcd.psm1       # Module implementation (single file)
-├── Readme.md      # User documentation
-├── Plan.md        # Roadmap & status
-├── .gitignore     # Git ignore rules
-└── Agents.md      # This file
+├── Xcd.psd1         # Module manifest (version, metadata)
+├── Xcd.psm1         # Module implementation (single file)
+├── xcd.schema.json  # JSON Schema for ~/.xcd.json
+├── Readme.md        # User documentation
+├── Plan.md          # Roadmap & status
+├── .gitignore       # Git ignore rules
+└── Agents.md        # This file
 ```
 
 ## Module Architecture
 
 **Entry point**: `xcd` function (exported)
 
-- Parameter sets: `Path` (default), `Config` (`-EditConfig`, `-ShowConfig`)
+- Parameter sets: `Path` (default), `Config` (`-EditConfig`, `-ShowConfig`, `-ShowScheme`)
 - `ValueFromRemainingArguments` allows unquoted paths with spaces
 
 **Private helpers** (not exported):
@@ -28,9 +29,9 @@ xcd/
 - `Show-XcdDirectory` - Enhanced `ls` with git status
 - `Invoke-XcdFile` - Dispatcher by extension
 - `Invoke-XcdMarkdown` / `Invoke-XcdImage` - Viewers
-- `Edit-XcdConfig` / `Show-XcdConfig` - Config UI
+- `Edit-XcdConfig` / `Show-XcdConfig` / `Show-XcdScheme` - Config UI
 
-**Config**: `~/.xcd.json` + env var overrides (`XCD_*`)
+**Config**: `~/.xcd.json` + env var overrides (`XCD_*`); schema in `xcd.schema.json`
 
 **Tab completion**: Registered on import via `Register-ArgumentCompleter`
 
@@ -43,6 +44,7 @@ xcd                    # Test listing
 xcd Plan.md            # Test markdown
 xcd .git               # Test directory nav
 xcd -ShowConfig        # Test config
+xcd -ShowScheme        # Test schema dump
 
 # Check help
 Get-Help xcd -Full
@@ -74,6 +76,7 @@ Get-Help xcd -Full
 - [ ] `xcd file.ts` - bat syntax highlight
 - [ ] `xcd image.png` - catimg preview
 - [ ] `xcd -ShowConfig` - config display
+- [ ] `xcd -ShowScheme` - prints xcd.schema.json
 - [ ] `xcd -EditConfig` - opens editor
 - [ ] Tab completion: dirs, .md, images
 - [ ] `Get-Help xcd` - full help renders
