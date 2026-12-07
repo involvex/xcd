@@ -269,7 +269,7 @@ Describe 'xcd' {
         try {
             Set-Location $TestDrive
             Mock Invoke-XcdZoxideJump -ModuleName Xcd { throw 'jump should be disabled' }
-            $code = xcd 'missing-path-xyz' 2>$null
+            $code = xcd 'missing-path-xyz' -ErrorAction SilentlyContinue
             $code | Should -Be 1
             Should -Invoke Invoke-XcdZoxideJump -ModuleName Xcd -Times 0 -Exactly
         }
