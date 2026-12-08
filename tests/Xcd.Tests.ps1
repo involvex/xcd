@@ -34,7 +34,7 @@ Describe 'manifest' {
     It 'passes Test-ModuleManifest and exports xcd' {
         $info = Test-ModuleManifest -Path $script:manifestPath -ErrorAction Stop
         $info.Name | Should -Be 'Xcd'
-        $info.Version | Should -Be '1.1.1'
+        $info.Version | Should -Be '1.2.0'
         $info.Author | Should -Be 'involvex'
         $info.Guid | Should -Be 'e7c6cb2c-55cc-4d5e-a94b-53d73ac0dfc1'
         $info.Guid | Should -Not -Be 'a1b2c3d4-e5f6-7890-abcd-ef1234567890'
@@ -53,6 +53,20 @@ Describe 'xcd' {
         $env:XCD_GIT_STATUS = $null
         Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
         Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
+        $env:XCD_HISTORY_PATH = (Join-Path $TestDrive 'xcd-history.json')
+        $env:XCD_TRACK_HISTORY = 'false'
+        $env:XCD_SHOW_RECENT_ON_EMPTY = 'false'
+        Remove-Item -LiteralPath $env:XCD_HISTORY_PATH -Force -ErrorAction SilentlyContinue
+        InModuleScope Xcd { $script:XcdHistoryPath = $null }
+    }
+
+    AfterEach {
+        Remove-Item Env:XCD_HISTORY_PATH -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_TRACK_HISTORY -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_SHOW_RECENT_ON_EMPTY -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_HISTORY_SIZE -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_RECENT_COUNT -ErrorAction SilentlyContinue
+        InModuleScope Xcd { $script:XcdHistoryPath = $null }
     }
 
     It 'imports and has comment-based help' {
@@ -395,6 +409,133 @@ Describe 'xcd' {
             Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
             Remove-Item Env:XCD_LISTING_FORMAT -ErrorAction SilentlyContinue
             Remove-Item Env:XCD_TEST_ARROW -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Describe 'directory history' {
+    BeforeEach {
+        $env:XCD_HISTORY_PATH = (Join-Path $TestDrive 'history-suite.json')
+        $env:XCD_TRACK_HISTORY = 'true'
+        $env:XCD_SHOW_RECENT_ON_EMPTY = 'false'
+        $env:XCD_RECENT_COUNT = '10'
+        $env:XCD_HISTORY_SIZE = '1000'
+        $env:XCD_GIT_STATUS = 'false'
+        $env:XCD_JUMP_ENABLED = 'false'
+        Remove-Item -LiteralPath $env:XCD_HISTORY_PATH -Force -ErrorAction SilentlyContinue
+        InModuleScope Xcd { $script:XcdHistoryPath = $null }
+        Set-Location $TestDrive
+    }
+
+    AfterEach {
+        Remove-Item Env:XCD_HISTORY_PATH -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_TRACK_HISTORY -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_SHOW_RECENT_ON_EMPTY -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_HISTORY_SIZE -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_RECENT_COUNT -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_GIT_STATUS -ErrorAction SilentlyContinue
+        Remove-Item Env:XCD_JUMP_ENABLED -ErrorAction SilentlyContinue
+        InModuleScope Xcd { $script:XcdHistoryPath = $null }
+        if ($script:originalLocation) {
+            Set-Location -LiteralPath $script:originalLocation.Path
+        }
+    }
+
+    It 'records successful directory navigations' {
+        $a = Join-Path $TestDrive 'hist-a'
+        $b = Join-Path $TestDrive 'hist-b'
+        New-Item -ItemType Directory -Path $a, $b -Force | Out-Null
+        xcd $a
+        xcd $b
+        xcd $a
+        $fullA = [System.IO.Path]::GetFullPath($a)
+        $fullB = [System.IO.Path]::GetFullPath($b)
+        InModuleScope Xcd -Parameters @{ FullA = $fullA; FullB = $fullB } {
+            $map = Read-XcdHistory
+            $map.Count | Should -Be 2
+            $keyA = $map.Keys | Where-Object { [string]::Equals($_, $FullA, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+            $keyB = $map.Keys | Where-Object { [string]::Equals($_, $FullB, [System.StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
+            $keyA | Should -Not -BeNullOrEmpty
+            $keyB | Should -Not -BeNullOrEmpty
+            $map[$keyA].Visits | Should -Be 2
+            $map[$keyB].Visits | Should -Be 1
+        }
+    }
+
+    It 'does not record when TrackHistory is false' {
+        $env:XCD_TRACK_HISTORY = 'false'
+        $dir = Join-Path $TestDrive 'hist-off'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        xcd $dir
+        Test-Path -LiteralPath $env:XCD_HISTORY_PATH | Should -BeFalse
+    }
+
+    It 'lists frecency with -Recent and clears with -ClearHistory' {
+        $hot = Join-Path $TestDrive 'hist-hot'
+        $cold = Join-Path $TestDrive 'hist-cold'
+        New-Item -ItemType Directory -Path $hot, $cold -Force | Out-Null
+        xcd $cold
+        xcd $hot
+        xcd $hot
+        xcd $hot
+        $fullHot = [System.IO.Path]::GetFullPath($hot)
+        $fullCold = [System.IO.Path]::GetFullPath($cold)
+        InModuleScope Xcd -Parameters @{ FullHot = $fullHot; FullCold = $fullCold } {
+            $ranked = @(Get-XcdRecent -Count 10)
+            $ranked.Count | Should -Be 2
+            $ranked[0].Path | Should -Be $FullHot
+            $ranked[0].Visits | Should -Be 3
+            $ranked[1].Path | Should -Be $FullCold
+            $ranked[1].Visits | Should -Be 1
+        }
+        $output = xcd -Recent 6>&1 | Out-String
+        $output | Should -Match 'hist-hot'
+        $output | Should -Match 'hist-cold'
+        xcd -ClearHistory
+        Test-Path -LiteralPath $env:XCD_HISTORY_PATH | Should -BeFalse
+        $empty = xcd -Recent 6>&1 | Out-String
+        $empty | Should -Match 'No recent directories'
+    }
+
+    It 'prunes to HistorySize keeping higher scores' {
+        $env:XCD_HISTORY_SIZE = '2'
+        $one = Join-Path $TestDrive 'hist-one'
+        $two = Join-Path $TestDrive 'hist-two'
+        $three = Join-Path $TestDrive 'hist-three'
+        New-Item -ItemType Directory -Path $one, $two, $three -Force | Out-Null
+        xcd $one
+        xcd $two
+        xcd $two
+        xcd $three
+        xcd $three
+        xcd $three
+        InModuleScope Xcd {
+            $map = Read-XcdHistory
+            $map.Count | Should -Be 2
+            $names = @($map.Keys | ForEach-Object { Split-Path $_ -Leaf })
+            $names | Should -Contain 'hist-three'
+            $names | Should -Contain 'hist-two'
+            $names | Should -Not -Contain 'hist-one'
+        }
+    }
+
+    It 'prints a Recent block before empty listing when enabled' {
+        $env:XCD_SHOW_RECENT_ON_EMPTY = 'true'
+        $dir = Join-Path $TestDrive 'hist-recent-block'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        xcd $dir
+        Set-Location $dir
+        InModuleScope Xcd {
+            $script:hostText = [System.Text.StringBuilder]::new()
+            Mock Write-Host {
+                param([object]$Object)
+                [void]$script:hostText.AppendLine([string]$Object)
+            }
+            Mock Format-XcdDefaultView { }
+            xcd
+            $text = $script:hostText.ToString()
+            $text | Should -Match 'Recent:'
+            $text | Should -Match 'hist-recent-block'
         }
     }
 }

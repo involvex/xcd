@@ -108,6 +108,30 @@
       "enum": ["zoxide", "fzf"],
       "default": "zoxide",
       "description": "Jump UI: zoxide = non-interactive query; fzf = zoxide query -i (needs fzf in PATH)."
+    },
+    "TrackHistory": {
+      "type": "boolean",
+      "default": true,
+      "description": "Record successful directory navigations to ~/.xcd_history.json (or XCD_HISTORY_PATH)."
+    },
+    "HistorySize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100000,
+      "default": 1000,
+      "description": "Maximum number of directory history entries to keep."
+    },
+    "ShowRecentOnEmpty": {
+      "type": "boolean",
+      "default": true,
+      "description": "When true, print a compact Recent block before the directory listing for empty xcd."
+    },
+    "RecentCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 10,
+      "description": "How many recent directories to show for -Recent and the empty-listing Recent block."
     }
   }
 }
