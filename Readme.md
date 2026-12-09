@@ -11,6 +11,7 @@ Extended `cd` for PowerShell with intelligent file handling, markdown/image view
 - **Enhanced listings**: Multiple formats (default, long, tree, columns), sorting, human-readable sizes, color schemes
 - **Configurable**: Persistent `~/.xcd.json` + environment variable overrides
 - **Optional fuzzy jump**: When enabled, `zoxide` resolves unknown path tokens to a directory (existing paths always win)
+- **Recent directories**: Tracks visits in `~/.xcd_history.json` (frecency); `xcd -Recent`, optional Recent block on empty `xcd`
 - **Tab completion**: Directories, `.md` files, image/video files, and parameter names
 - **Full help**: `Get-Help xcd` with examples
 
@@ -99,6 +100,11 @@ xcd myproj            # With JumpEnabled + zoxide: fuzzy jump when myproj is not
 # Set "JumpEnabled": true in ~/.xcd.json or $env:XCD_JUMP_ENABLED = 'true'
 xcd src backend       # zoxide query -- src backend
 
+# Recent directories (default on; stored in ~/.xcd_history.json)
+xcd -Recent           # Top paths by frecency (visits / (1 + age days))
+xcd -ClearHistory     # Reset history file
+# Empty xcd also prints a compact Recent block when ShowRecentOnEmpty is true
+
 # View files
 xcd README.md          # Markdown viewer (glow/mdcat/bat fallback)
 xcd src/main.ts        # Syntax highlighted code
@@ -110,6 +116,8 @@ xcd document.pdf       # Raw content fallback
 xcd -ShowConfig        # Display current config
 xcd -ShowScheme        # Print JSON Schema for ~/.xcd.json
 xcd -EditConfig        # Open ~/.xcd.json in $EDITOR/code/notepad
+xcd -Recent            # List recent directories by frecency
+xcd -ClearHistory      # Clear ~/.xcd_history.json
 ```
 
 ## Configuration
@@ -136,9 +144,15 @@ Create `~/.xcd.json` (or run `xcd -EditConfig`). Point `"$schema"` at the shippe
   "ShowPermissions": false,
   "ShowOwner": false,
   "JumpEnabled": false,
-  "JumpTool": "zoxide"
+  "JumpTool": "zoxide",
+  "TrackHistory": true,
+  "HistorySize": 1000,
+  "ShowRecentOnEmpty": true,
+  "RecentCount": 10
 }
 ```
+
+History is stored separately in `~/.xcd_history.json` (override with `XCD_HISTORY_PATH`). Paths can be sensitive; use `xcd -ClearHistory` to reset. Nothing is uploaded.
 
 ### Options
 
@@ -162,6 +176,10 @@ Create `~/.xcd.json` (or run `xcd -EditConfig`). Point `"$schema"` at the shippe
 | `ShowOwner` | `true`, `false` | Show owner in long format |
 | `JumpEnabled` | `true`, `false` | Use zoxide when the target is not an existing path (default `false`) |
 | `JumpTool` | `zoxide`, `fzf` | `zoxide` = non-interactive query; `fzf` = `zoxide query -i` (needs `fzf` in PATH) |
+| `TrackHistory` | `true`, `false` | Record successful directory navigations (default `true`) |
+| `HistorySize` | integer | Max entries in `~/.xcd_history.json` (default `1000`) |
+| `ShowRecentOnEmpty` | `true`, `false` | Print a Recent block before empty `xcd` listing (default `true`) |
+| `RecentCount` | integer | How many recent paths to show (default `10`) |
 
 ### Environment Variable Overrides
 
@@ -177,6 +195,9 @@ Video overrides:
 
 Jump overrides:
 - `XCD_JUMP_ENABLED`, `XCD_JUMP_TOOL`
+
+History overrides:
+- `XCD_TRACK_HISTORY`, `XCD_HISTORY_SIZE`, `XCD_SHOW_RECENT_ON_EMPTY`, `XCD_RECENT_COUNT`, `XCD_HISTORY_PATH`
 
 ## Dependencies
 

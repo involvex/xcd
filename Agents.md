@@ -19,7 +19,7 @@ xcd/
 
 **Entry point**: `xcd` function (exported)
 
-- Parameter sets: `Path` (default), `Config` (`-EditConfig`, `-ShowConfig`, `-ShowScheme`)
+- Parameter sets: `Path` (default), `Config` (`-EditConfig`, `-ShowConfig`, `-ShowScheme`), `History` (`-Recent`, `-ClearHistory`), `Listing`
 - `ValueFromRemainingArguments` allows unquoted paths with spaces
 
 **Private helpers** (not exported):
@@ -27,11 +27,13 @@ xcd/
 - `Resolve-XcdPath` - Path expansion (`~`, `$env:`, relative)
 - `Get-XcdConfig` / `Save-XcdConfig` - Config loading/saving
 - `Show-XcdDirectory` - Enhanced `ls` with git status
+- `Add-XcdHistory` / `Get-XcdRecent` / `Clear-XcdHistory` / `Set-XcdLocation` - Frecency history
 - `Invoke-XcdFile` - Dispatcher by extension
 - `Invoke-XcdMarkdown` / `Invoke-XcdImage` - Viewers
 - `Edit-XcdConfig` / `Show-XcdConfig` / `Show-XcdScheme` - Config UI
 
 **Config**: `~/.xcd.json` + env var overrides (`XCD_*`); schema in `xcd.schema.json`
+**History**: `~/.xcd_history.json` (override with `XCD_HISTORY_PATH` or `$script:XcdHistoryPath` in tests)
 
 **Tab completion**: Registered on import via `Register-ArgumentCompleter`
 
@@ -45,6 +47,8 @@ xcd Plan.md            # Test markdown
 xcd .git               # Test directory nav
 xcd -ShowConfig        # Test config
 xcd -ShowScheme        # Test schema dump
+xcd -Recent            # Test frecency list
+xcd -ClearHistory      # Test history reset
 
 # Check help
 Get-Help xcd -Full
@@ -78,6 +82,8 @@ Get-Help xcd -Full
 - [ ] `xcd -ShowConfig` - config display
 - [ ] `xcd -ShowScheme` - prints xcd.schema.json
 - [ ] `xcd -EditConfig` - opens editor
+- [ ] `xcd -Recent` / `xcd -ClearHistory` - history list and clear
+- [ ] Empty `xcd` shows Recent block when history exists
 - [ ] Tab completion: dirs, .md, images
 - [ ] `Get-Help xcd` - full help renders
 - [ ] Config persistence: edit JSON, restart, verify

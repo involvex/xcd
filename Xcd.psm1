@@ -49,6 +49,12 @@
 .PARAMETER ShowScheme
     Print the JSON Schema for ~/.xcd.json (from xcd.schema.json next to the module).
 
+.PARAMETER Recent
+    List top recent directories by frecency score (visits / (1 + age in days)).
+
+.PARAMETER ClearHistory
+    Clear ~/.xcd_history.json (or XCD_HISTORY_PATH).
+
 .EXAMPLE
     xcd
     Lists current directory with enhanced output.
@@ -101,6 +107,14 @@
     xcd -ShowScheme
     Prints the JSON Schema for ~/.xcd.json (for editors and validation).
 
+.EXAMPLE
+    xcd -Recent
+    Lists top directories by frecency from ~/.xcd_history.json.
+
+.EXAMPLE
+    xcd -ClearHistory
+    Clears the directory history file.
+
 .NOTES
     Requires PowerShell 7+ for best experience.
     Optional dependencies: glow, mdcat, bat, bun, catimg, git, mpv.
@@ -123,6 +137,11 @@
     - XCD_SHOW_OWNER: show owner in long format (true/false)
     - XCD_JUMP_ENABLED: enable fuzzy directory jump via zoxide (true/false)
     - XCD_JUMP_TOOL: jump UI mode (zoxide, fzf) — fzf uses interactive zoxide query (-i)
+    - XCD_TRACK_HISTORY: record successful directory navigations (true/false)
+    - XCD_HISTORY_SIZE: max history entries (integer)
+    - XCD_SHOW_RECENT_ON_EMPTY: show Recent block before empty listing (true/false)
+    - XCD_RECENT_COUNT: how many recent paths to show (integer)
+    - XCD_HISTORY_PATH: override path for ~/.xcd_history.json
 #>
 
 function xcd {
@@ -143,6 +162,12 @@ function xcd {
 
         [Parameter(ParameterSetName = 'Config')]
         [switch]$ShowScheme,
+
+        [Parameter(ParameterSetName = 'History')]
+        [switch]$Recent,
+
+        [Parameter(ParameterSetName = 'History')]
+        [switch]$ClearHistory,
 
         [Parameter(ParameterSetName = 'Listing')]
         [ValidateSet('default','long','tree','columns')]
@@ -185,6 +210,14 @@ function xcd {
         return Show-XcdScheme
     }
 
+    # --- History ---
+    if ($Recent) {
+        return Show-XcdRecent
+    }
+    if ($ClearHistory) {
+        return Clear-XcdHistory
+    }
+
     # --- Resolve target path ---
     $target = Resolve-XcdPath -Path $Path
     if (-not $target) {
@@ -207,7 +240,7 @@ function xcd {
         return Invoke-XcdFile -Path $target
     }
     if (Test-Path -Path $target -PathType Container) {
-        return Set-Location -Path $target
+        return Set-XcdLocation -Path $target
     }
 
     if ($script:XcdConfig.JumpEnabled) {
@@ -217,7 +250,7 @@ function xcd {
 
     # Fallback: let PowerShell handle it (aliases, drives, etc.)
     try {
-        Set-Location -Path $target -ErrorAction Stop
+        Set-XcdLocation -Path $target
     }
     catch {
         Write-Error "xcd: Cannot navigate to '$target': $($_.Exception.Message)"
@@ -265,12 +298,15 @@ function Resolve-XcdConfig {
     param($Merged, $Defaults)
     $boolKeys = @(
         'ShowHidden', 'GitStatus', 'Icons', 'ShowSizes', 'HumanReadableSizes',
-        'SortDescending', 'ShowPermissions', 'ShowOwner', 'JumpEnabled'
+        'SortDescending', 'ShowPermissions', 'ShowOwner', 'JumpEnabled',
+        'TrackHistory', 'ShowRecentOnEmpty'
     )
     foreach ($key in $boolKeys) {
         $Merged[$key] = ConvertTo-XcdBoolValue $Merged[$key] ([bool]$Defaults[$key])
     }
     $Merged.TreeDepth = ConvertTo-XcdIntValue $Merged.TreeDepth ([int]$Defaults.TreeDepth) 0
+    $Merged.HistorySize = ConvertTo-XcdIntValue $Merged.HistorySize ([int]$Defaults.HistorySize) 1
+    $Merged.RecentCount = ConvertTo-XcdIntValue $Merged.RecentCount ([int]$Defaults.RecentCount) 1
     if ($Merged.ListingFormat -notin @('default', 'long', 'tree', 'columns')) {
         $Merged.ListingFormat = $Defaults.ListingFormat
     }
@@ -307,6 +343,10 @@ function Get-XcdConfig {
         ShowOwner            = $false
         JumpEnabled          = $false   # opt-in: requires external zoxide
         JumpTool             = 'zoxide' # zoxide = query; fzf = zoxide query -i (interactive)
+        TrackHistory         = $true    # record successful directory navigations
+        HistorySize          = 1000     # max entries in ~/.xcd_history.json
+        ShowRecentOnEmpty    = $true    # print Recent block before empty listing
+        RecentCount          = 10       # how many recent paths to show
     }
 
     $merged = @{}
@@ -347,6 +387,10 @@ function Get-XcdConfig {
     if ($env:XCD_SHOW_OWNER)         { $merged.ShowOwner = $env:XCD_SHOW_OWNER }
     if ($env:XCD_JUMP_ENABLED)       { $merged.JumpEnabled = $env:XCD_JUMP_ENABLED }
     if ($env:XCD_JUMP_TOOL)          { $merged.JumpTool = $env:XCD_JUMP_TOOL }
+    if ($env:XCD_TRACK_HISTORY)      { $merged.TrackHistory = $env:XCD_TRACK_HISTORY }
+    if ($env:XCD_HISTORY_SIZE)       { $merged.HistorySize = $env:XCD_HISTORY_SIZE }
+    if ($env:XCD_SHOW_RECENT_ON_EMPTY) { $merged.ShowRecentOnEmpty = $env:XCD_SHOW_RECENT_ON_EMPTY }
+    if ($env:XCD_RECENT_COUNT)       { $merged.RecentCount = $env:XCD_RECENT_COUNT }
 
     return (Resolve-XcdConfig -Merged $merged -Defaults $defaultConfig)
 }
@@ -506,6 +550,288 @@ function Show-XcdScheme {
 }
 
 # ============================================================================
+# Directory history (frecency)
+# ============================================================================
+
+function Get-XcdHistoryPath {
+    if ($script:XcdHistoryPath) { return [string]$script:XcdHistoryPath }
+    if ($env:XCD_HISTORY_PATH) { return $env:XCD_HISTORY_PATH }
+    return (Join-Path $HOME '.xcd_history.json')
+}
+
+function ConvertFrom-XcdHistoryEntry {
+    param($Entry)
+    $visits = 1
+    $last = (Get-Date).ToUniversalTime()
+    if ($null -eq $Entry) {
+        return @{ Visits = $visits; LastVisited = $last }
+    }
+    if ($null -ne $Entry.Visits) {
+        try { $visits = [int]$Entry.Visits } catch { $visits = 1 }
+    }
+    if ($visits -lt 1) { $visits = 1 }
+    if ($Entry.LastVisited) {
+        try {
+            if ($Entry.LastVisited -is [datetime]) {
+                $last = ([datetime]$Entry.LastVisited).ToUniversalTime()
+            }
+            else {
+                $last = [DateTimeOffset]::Parse(
+                    [string]$Entry.LastVisited,
+                    [System.Globalization.CultureInfo]::InvariantCulture,
+                    [System.Globalization.DateTimeStyles]::RoundtripKind
+                ).UtcDateTime
+            }
+        }
+        catch {
+            $last = (Get-Date).ToUniversalTime()
+        }
+    }
+    return @{ Visits = $visits; LastVisited = $last }
+}
+
+function ConvertTo-XcdHistoryMap {
+    param($Raw)
+    $map = @{}
+    if ($null -eq $Raw) { return $map }
+
+    if ($Raw -is [System.Collections.IDictionary]) {
+        foreach ($key in $Raw.Keys) {
+            $map[[string]$key] = ConvertFrom-XcdHistoryEntry -Entry $Raw[$key]
+        }
+        return $map
+    }
+
+    # ConvertFrom-Json object form: { "C:\path": { Visits, LastVisited }, ... }
+    if ($Raw -is [pscustomobject]) {
+        $props = @($Raw.PSObject.Properties)
+        $looksLikeArrayItem = ($props.Name -contains 'Path') -and ($props.Count -le 4)
+        if (-not $looksLikeArrayItem) {
+            foreach ($prop in $props) {
+                if ([string]::IsNullOrWhiteSpace($prop.Name)) { continue }
+                $map[[string]$prop.Name] = ConvertFrom-XcdHistoryEntry -Entry $prop.Value
+            }
+            return $map
+        }
+    }
+
+    if ($Raw -is [System.Collections.IEnumerable] -and -not ($Raw -is [string])) {
+        foreach ($item in $Raw) {
+            if (-not $item) { continue }
+            $path = $null
+            if ($item.PSObject.Properties['Path']) { $path = [string]$item.Path }
+            elseif ($item -is [hashtable] -and $item.ContainsKey('Path')) { $path = [string]$item.Path }
+            if ([string]::IsNullOrWhiteSpace($path)) { continue }
+            $map[$path] = ConvertFrom-XcdHistoryEntry -Entry $item
+        }
+    }
+    return $map
+}
+
+function Read-XcdHistory {
+    $path = Get-XcdHistoryPath
+    if (-not (Test-Path -LiteralPath $path)) {
+        return @{}
+    }
+    try {
+        $rawText = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+        if ([string]::IsNullOrWhiteSpace($rawText)) { return @{} }
+        $json = $rawText | ConvertFrom-Json -ErrorAction Stop
+        return (ConvertTo-XcdHistoryMap -Raw $json)
+    }
+    catch {
+        Write-Warning "xcd: Failed to parse history at $path; starting empty. $($_.Exception.Message)"
+        return @{}
+    }
+}
+
+function Save-XcdHistory {
+    param([hashtable]$Map)
+    $path = Get-XcdHistoryPath
+    try {
+        $payload = [ordered]@{}
+        foreach ($key in ($Map.Keys | Sort-Object)) {
+            $entry = $Map[$key]
+            $payload[$key] = @{
+                Visits      = [int]$entry.Visits
+                LastVisited = ([datetime]$entry.LastVisited).ToUniversalTime().ToString('o')
+            }
+        }
+        $dir = Split-Path -Parent $path
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        ($payload | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $path -Encoding utf8
+    }
+    catch {
+        Write-Verbose "xcd: Failed to save history: $($_.Exception.Message)"
+    }
+}
+
+function Get-XcdHistoryScore {
+    param(
+        [int]$Visits,
+        [datetime]$LastVisited
+    )
+    $now = (Get-Date).ToUniversalTime()
+    $last = $LastVisited.ToUniversalTime()
+    $ageDays = [math]::Max(0.0, ($now - $last).TotalDays)
+    return [double]$Visits / (1.0 + $ageDays)
+}
+
+function Get-XcdRecent {
+    param(
+        [int]$Count = 10,
+        [hashtable]$Map
+    )
+    if (-not $Map) { $Map = Read-XcdHistory }
+    if (-not $Map -or $Map.Count -eq 0) { return @() }
+
+    $scored = foreach ($key in $Map.Keys) {
+        $entry = $Map[$key]
+        $score = Get-XcdHistoryScore -Visits ([int]$entry.Visits) -LastVisited ([datetime]$entry.LastVisited)
+        [pscustomobject]@{
+            Path        = [string]$key
+            Visits      = [int]$entry.Visits
+            LastVisited = ([datetime]$entry.LastVisited).ToUniversalTime()
+            Score       = $score
+        }
+    }
+    return @($scored | Sort-Object Score -Descending | Select-Object -First $Count)
+}
+
+function Limit-XcdHistoryMap {
+    param(
+        [hashtable]$Map,
+        [int]$MaxSize
+    )
+    if (-not $Map -or $Map.Count -le $MaxSize) { return $Map }
+    $keep = Get-XcdRecent -Count $MaxSize -Map $Map
+    $pruned = @{}
+    foreach ($item in $keep) {
+        $pruned[$item.Path] = @{
+            Visits      = $item.Visits
+            LastVisited = $item.LastVisited
+        }
+    }
+    return $pruned
+}
+
+function Add-XcdHistory {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return }
+    if (-not $script:XcdConfig) { $script:XcdConfig = Get-XcdConfig }
+    if (-not $script:XcdConfig.TrackHistory) { return }
+
+    try {
+        $normalized = [System.IO.Path]::GetFullPath($Path)
+    }
+    catch {
+        $normalized = $Path
+    }
+
+    $map = Read-XcdHistory
+    $now = (Get-Date).ToUniversalTime()
+    $existingKey = $null
+    foreach ($key in $map.Keys) {
+        if ([string]::Equals($key, $normalized, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $existingKey = $key
+            break
+        }
+    }
+
+    if ($existingKey) {
+        $entry = $map[$existingKey]
+        $map[$existingKey] = @{
+            Visits      = ([int]$entry.Visits) + 1
+            LastVisited = $now
+        }
+        if ($existingKey -ne $normalized) {
+            $map[$normalized] = $map[$existingKey]
+            $map.Remove($existingKey)
+        }
+    }
+    else {
+        $map[$normalized] = @{
+            Visits      = 1
+            LastVisited = $now
+        }
+    }
+
+    $maxSize = [int]$script:XcdConfig.HistorySize
+    if ($maxSize -lt 1) { $maxSize = 1000 }
+    $map = Limit-XcdHistoryMap -Map $map -MaxSize $maxSize
+    Save-XcdHistory -Map $map
+}
+
+function Clear-XcdHistory {
+    $path = Get-XcdHistoryPath
+    try {
+        if (Test-Path -LiteralPath $path) {
+            Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+        }
+        Write-Host "xcd: Cleared history ($path)" -ForegroundColor Cyan
+    }
+    catch {
+        Write-Error "xcd: Failed to clear history: $($_.Exception.Message)"
+        return 1
+    }
+}
+
+function Show-XcdRecent {
+    param([int]$Count)
+    if (-not $script:XcdConfig) { $script:XcdConfig = Get-XcdConfig }
+    if (-not $PSBoundParameters.ContainsKey('Count')) {
+        $Count = [int]$script:XcdConfig.RecentCount
+    }
+    if ($Count -lt 1) { $Count = 10 }
+
+    $items = @(Get-XcdRecent -Count $Count)
+    if ($items.Count -eq 0) {
+        Write-Host 'xcd: No recent directories yet.' -ForegroundColor Yellow
+        return
+    }
+
+    Write-Host "xcd recent directories (top $Count by frecency):" -ForegroundColor Cyan
+    foreach ($item in $items) {
+        $scoreText = ('{0:0.00}' -f $item.Score).PadLeft(8)
+        $visitsText = ('{0}' -f $item.Visits).PadLeft(5)
+        $lastText = $item.LastVisited.ToLocalTime().ToString('yyyy-MM-dd HH:mm')
+        Write-Host ("  {0}  {1}  {2}  {3}" -f $scoreText, $visitsText, $lastText, $item.Path)
+    }
+}
+
+function Show-XcdRecentBlock {
+    if (-not $script:XcdConfig) { $script:XcdConfig = Get-XcdConfig }
+    if (-not $script:XcdConfig.ShowRecentOnEmpty) { return }
+
+    $count = [int]$script:XcdConfig.RecentCount
+    if ($count -lt 1) { $count = 10 }
+    $items = @(Get-XcdRecent -Count $count)
+    if ($items.Count -eq 0) { return }
+
+    Write-Host 'Recent:' -ForegroundColor Cyan
+    foreach ($item in $items) {
+        $visitsText = ('{0}' -f $item.Visits).PadLeft(4)
+        Write-Host ("  {0}  {1}" -f $visitsText, $item.Path)
+    }
+    Write-Host ''
+}
+
+function Set-XcdLocation {
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param([string]$Path)
+
+    if ($PSCmdlet.ShouldProcess($Path, 'Set location')) {
+        Set-Location -LiteralPath $Path -ErrorAction Stop
+        if ($script:XcdConfig -and $script:XcdConfig.TrackHistory) {
+            $resolved = (Get-Location).ProviderPath
+            Add-XcdHistory -Path $resolved
+        }
+    }
+}
+
+# ============================================================================
 # Helper Functions (private, not exported)
 # ============================================================================
 
@@ -594,7 +920,7 @@ function Invoke-XcdZoxideJump {
         return 1
     }
 
-    Set-Location -LiteralPath $dest
+    Set-XcdLocation -Path $dest
 }
 
 # ============================================================================
@@ -839,6 +1165,8 @@ function Show-XcdDirectory {
         [bool]$ShowPermissions = $false,
         [bool]$ShowOwner = $false
     )
+
+    Show-XcdRecentBlock
 
     try {
         # Merge config with parameters (params take precedence)
@@ -1104,6 +1432,7 @@ Register-ArgumentCompleter -CommandName xcd -ScriptBlock {
     $paramNames = @(
         'Format', 'Depth', 'Long', 'Tree', 'Sort', 'Descending', 'Sizes', 'NoSizes',
         'EditConfig', 'ShowConfig', 'ShowScheme',
+        'Recent', 'ClearHistory',
         'Path'
     )
 

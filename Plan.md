@@ -27,6 +27,8 @@ xcd image.png          # View image (catimg)
 xcd -ShowConfig        # Display config
 xcd -ShowScheme        # Print JSON Schema for ~/.xcd.json
 xcd -EditConfig        # Open ~/.xcd.json in editor
+xcd -Recent            # Top directories by frecency
+xcd -ClearHistory      # Clear ~/.xcd_history.json
 
 # Enhanced listings
 xcd -Format tree       # Tree view
@@ -53,22 +55,20 @@ xcd -Long              # Shortcut for long format
 - ✅ Proper module structure with manifest
 - ✅ Error handling with friendly messages
 - ✅ **Fuzzy directory jump** (optional): `JumpEnabled` + `zoxide` when the target is not an existing path; `JumpTool` `fzf` for interactive `zoxide query -i`
+- ✅ **Recent directories / frecency**: `~/.xcd_history.json`, `xcd -Recent` / `-ClearHistory`, optional Recent block on empty `xcd` (`TrackHistory` default on)
 
 ---
 
 ## Remaining Enhancements (Priority Order)
 
-### High
-- [ ] **Recent directories** - track frecency, suggest on empty `xcd`
-
 ### Medium
 
+- [ ] **Bookmarks / named directories** - short names for frequent paths
 - [ ] **Alias `cd`** - optional `Set-Alias cd xcd` in profile
-- [ ] **Tests** - Pester tests for each path type
+- [ ] **Tests** - expand Pester coverage for remaining path edge cases
 
 ### Low
 
-- [ ] **Publish to PSGallery** - `Publish-Module`
 - [ ] **Scoop/Chocolatey package** - for easy install
 - [ ] **Cross-shell** - generate fish/zsh/bash completions from same logic
 
