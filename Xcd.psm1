@@ -700,7 +700,7 @@ function Get-XcdRecent {
     return @($scored | Sort-Object Score -Descending | Select-Object -First $Count)
 }
 
-function Prune-XcdHistoryMap {
+function Limit-XcdHistoryMap {
     param(
         [hashtable]$Map,
         [int]$MaxSize
@@ -760,7 +760,7 @@ function Add-XcdHistory {
 
     $maxSize = [int]$script:XcdConfig.HistorySize
     if ($maxSize -lt 1) { $maxSize = 1000 }
-    $map = Prune-XcdHistoryMap -Map $map -MaxSize $maxSize
+    $map = Limit-XcdHistoryMap -Map $map -MaxSize $maxSize
     Save-XcdHistory -Map $map
 }
 
@@ -819,11 +819,15 @@ function Show-XcdRecentBlock {
 }
 
 function Set-XcdLocation {
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
     param([string]$Path)
-    Set-Location -LiteralPath $Path -ErrorAction Stop
-    if ($script:XcdConfig -and $script:XcdConfig.TrackHistory) {
-        $resolved = (Get-Location).ProviderPath
-        Add-XcdHistory -Path $resolved
+
+    if ($PSCmdlet.ShouldProcess($Path, 'Set location')) {
+        Set-Location -LiteralPath $Path -ErrorAction Stop
+        if ($script:XcdConfig -and $script:XcdConfig.TrackHistory) {
+            $resolved = (Get-Location).ProviderPath
+            Add-XcdHistory -Path $resolved
+        }
     }
 }
 
